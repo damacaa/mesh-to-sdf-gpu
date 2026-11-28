@@ -88,7 +88,7 @@ De acuerdo con las pautas de documentación técnica y trazabilidad de autoría,
   \begin{tabularx}{\textwidth}{|>{\bfseries\raggedright\arraybackslash}p{35mm}|>{\raggedright\arraybackslash}p{26mm}|>{\raggedright\arraybackslash}p{30mm}|>{\raggedright\arraybackslash}X|}
     \hline
     \rowcolor{tablegray} Recurso / Activo & Autoría / Origen & Formato / Especificación & Características técnicas y función en el sistema \\ \hline
-    Generadores SDF y canalización de shaders GLSL & Autor (desarrollo propio en el TFM) & 11 \textit{compute shaders} y 10 shaders gráficos (GLSL 4.60) & Implementación íntegra del método base exacto, voxelización atómica de semillas, propagación JFA 3D, barrido axial de signo en 6 direcciones, trazado con bisección e inspector de cortes 2D. \\ \hline
+    Generadores SDF y canalización de shaders GLSL & Autor (desarrollo propio en el TFM) & 12 \textit{compute shaders} (9 activos en la canalización) y 12 shaders gráficos (4 de vértices y 8 de fragmentos, GLSL 4.60) & Implementación íntegra del método base exacto, voxelización atómica de semillas, propagación JFA 3D, barrido axial de signo en 6 direcciones, trazado con bisección e inspector de cortes 2D. \\ \hline
     Geometrías analíticas y escenas CSG (Escenas 1, 2, 3 y 5) & Autor (con funciones base \texttt{hg\_sdf}) & Código GLSL inyectado en tiempo de ejecución & Definición matemática de la caja de Cornell acotada, muestrario de materiales reflexivos, pedestal híbrido con orbes emisivos y estancia cerrada con ventana sustraída mediante diferencia booleana. \\ \hline
     Oclusor dinámico deformable (\texttt{StretchingBox}) & Autor (desarrollo propio en el TFM) & Geometría procedimental en shader (\texttt{stretching\_box.\allowbreak vert}) & Ortoedro animado de extensión biaxial variable y espesor físico parametrizable entre $0,1\text{ mm}$ y $100\text{ mm}$ para estudiar fugas de luz y espesor aparente en volúmenes SDF dinámicos. \\ \hline
     Malla poligonal \textbf{Suzanne} (\texttt{demo.gltf}) & Terceros (Blender Foundation, Dominio Público / GPL) & glTF 2.0 con \textit{buffer} binario codificado en Base64 & Malla de prueba ($968$ triángulos) empleada tanto en generación volumétrica estática (Escenas 1, 3, 4 y 5) como en el experimento de objeto móvil con rotación y persistencia local en Sponza (Escena 6). \\ \hline
@@ -103,7 +103,7 @@ Para alimentar tanto el generador de referencia como las variantes basadas en JF
 
 \begin{enumerate}
   \item \textbf{Recorrido jerárquico del grafo de escena y extracción de materiales PBR:} El cargador decodifica los \textit{buffers} binarios (archivos externos, bloques \texttt{BIN} de GLB o cadenas URI en Base64) y recorre recursivamente el árbol de nodos aplicando las transformaciones locales (matrices $4\times 4$ o composición de traslación, cuaternión de rotación y escala). Por cada primitiva geométrica se registran su rango de índices (\texttt{PrimitiveRange}) y sus propiedades de material glTF 2.0 \cite{khronos_gltf2}: factor de color base, rugosidad, metalicidad, escala de normal, umbral de recorte alfa (\texttt{alphaCutoff}), atributo de doble cara (\texttt{doubleSided}) e identificadores de texturas asociadas.
-  \item \textbf{Normalización espacial y ajuste automático al volumen (\texttt{computeFitTransform}):} Durante la extracción de vértices se calcula la caja delimitadora alineada con los ejes (\textit{Axis-Aligned Bounding Box}, AABB) del modelo completo, definida por $\text{AABB}_{\min}$ y $\text{AABB}_{\max}$. Dado un volumen SDF cúbico de tamaño métrico $W$ (\texttt{worldSize}) centrado en $\mathbf{o}_w$ (\texttt{worldOffset}) y una fracción de margen de guarda $\rho \in [0, 1)$ ($0,15$ por defecto en volúmenes estáticos y $0,33$ en el volumen dinámico local), se construye una matriz de transformación uniforme que centra y escala isotrópicamente la malla:
+  \item \textbf{Normalización espacial y ajuste automático (\texttt{compute\allowbreak FitTransform}):} Durante la extracción de vértices se calcula la caja delimitadora alineada con los ejes (\textit{Axis-Aligned Bounding Box}, AABB) del modelo, dada por $\text{AABB}_{\min}$ y $\text{AABB}_{\max}$. Dado un volumen SDF cúbico de tamaño métrico $W$ (\texttt{worldSize}) centrado en $\mathbf{o}_w$ (\texttt{worldOffset}) y una fracción de margen de guarda $\rho \in [0, 1)$ ($0,15$ por defecto en volúmenes estáticos y $0,33$ en el volumen dinámico local), se construye una matriz de transformación uniforme que centra y escala isotrópicamente la malla:
   \begin{equation}
     s = \frac{W \cdot (1 - \rho)}{\max\left(\Delta_x, \Delta_y, \Delta_z, 10^{-5}\right)}, \quad \text{con } (\Delta_x, \Delta_y, \Delta_z) = \text{AABB}_{\max} - \text{AABB}_{\min}
   \end{equation}
@@ -168,7 +168,7 @@ Para evitar la evaluación exhaustiva de todos los triángulos en cada vóxel de
     node distance=5.5mm and 5mm,
     font=\footnotesize\sffamily,
     stage/.style={draw=black, line width=0.7pt, rounded corners=2pt, align=center, inner sep=4pt, fill=white},
-    seedmode/.style={stage, fill=uoccyan!18, text width=42mm},
+    seedmode/.style={stage, fill=uoccyan!18, text width=42mm, minimum height=13mm},
     corepass/.style={stage, fill=white, text width=140mm, line width=0.8pt},
     splitpass/.style={stage, fill=tablegray, text width=66mm},
     outpass/.style={stage, fill=uocblue!10, text width=140mm, line width=0.8pt},
@@ -177,16 +177,16 @@ Para evitar la evaluación exhaustiva de todos los triángulos en cada vóxel de
     % Atomic Min Grid (placed first or anchored below m2)
     \node[seedmode] (m1) {\textbf{Mode A: Triangle Shell}\\(\texttt{jfa\_seed\_voxelize.comp})\\1 thread/tri in $1.75\,\Delta x$ AABB};
     \node[seedmode, right=4mm of m1] (m2) {\textbf{Mode B: 6-View G-Buffer}\\(\texttt{jfa\_seed\_gbuffer.comp})\\$3\times 2$ Ortho Atlas ($768\times 512$)};
-    \node[seedmode, right=4mm of m2] (m3) {\textbf{Mode C: Live Camera G-Buffer}\\(\texttt{jfa\_seed\_gbuffer.comp})\\Active View + Local Transform};
+    \node[seedmode, right=4mm of m2] (m3) {\textbf{Mode C: Camera G-Buffer}\\(\texttt{jfa\_seed\_gbuffer.comp})\\Active View + Local Transform};
 
     % Atomic Min Grid
-    \node[corepass, below=6mm of m2] (atomic) {\textbf{Stage 1A: Race-Free Atomic Seed Selection (\texttt{uimage3D}, \texttt{GL\_R32UI})}\\Pack quantized distance in high bits and primitive/pixel index in low bits $\rightarrow$ \texttt{imageAtomicMin}};
+    \node[corepass, below=7mm of m2] (atomic) {\textbf{Stage 1A: Race-Free Atomic Seed Selection (\texttt{uimage3D}, \texttt{GL\_R32UI})}\\Pack quantized distance in high bits and primitive/pixel index in low bits $\rightarrow$ \texttt{imageAtomicMin}};
 
     % Seed Resolve
     \node[corepass, below=5mm of atomic] (resolve) {\textbf{Stage 1B: Sub-Voxel Seed Resolution (\texttt{jfa\_seed\_resolve.comp})}\\Decode winning index $\rightarrow$ write exact surface point $\mathbf{q} \in \mathbb{R}^3$ and normal $\mathbf{n}$ to \texttt{seedPosTex[0]} / \texttt{seedNormTex[0]} (+ optional temporal persistence in \texttt{persistentSeedTex})};
 
     % JFA Loop
-    \node[corepass, below=5mm of resolve] (jfa) {\textbf{Stage 2: 3D Jump Flooding Propagation (\texttt{jfa\_step.comp})}\\Ping-pong across 27 neighbors $\mathcal{N}_k(\mathbf{p})$ with step sizes $k \in \{1 \text{ (if } 1\text{+JFA)}, V/2, V/4, \dots, 1, 1 \text{ (if JFA+1)}\}$};
+    \node[corepass, below=5mm of resolve] (jfa) {\textbf{Stage 2: 3D Jump Flooding Propagation (\texttt{jfa\_step.comp})}\\Ping-pong across 27 neighbors $\mathcal{N}_k(\mathbf{p})$ with jump steps\\$k \in \{1 \text{ (if } 1\text{+JFA)}, V/2, V/4, \dots, 1, 1 \text{ (if JFA+1)}\}$};
 
     % Stage 3 branches
     \node[splitpass, anchor=north west] (wind) at ([yshift=-5.5mm]jfa.south west) {\textbf{Stage 3A: 6-Axis Winding Votes}\\(\texttt{jfa\_winding\_voxelize} + \texttt{prefix})\\Bidirectional $\pm X, \pm Y, \pm Z$ prefix sums};
@@ -217,9 +217,12 @@ Un hallazgo técnico clave durante el diseño de los generadores fue constatar q
 Dado que múltiples triángulos o múltiples píxeles de un G-Buffer pueden proyectarse simultáneamente sobre el mismo vóxel $(i, j, k)$, escribir directamente un vector \texttt{vec4} en paralelo produciría condiciones de carrera (\textit{data races}). Para garantizar un resultado determinista y conservar siempre la muestra superficial más próxima al centro del vóxel, se emplea una textura entera tridimensional de 32 bits sin signo (\texttt{m\_atomicSeedTex}, \texttt{GL\_R32UI}) inicializada a \texttt{0xFFFFFFFFu} en \texttt{jfa\_clear.comp}, sobre la que concurren tres modalidades de captura:
 
 \begin{enumerate}
-  \item \textbf{Voxelización de corteza superficial (\texttt{JfaVoxelShell}):} En el shader \texttt{jfa\_seed\_voxelize.\allowbreak comp} se despacha un hilo de ejecución por cada triángulo de la malla. Cada hilo calcula la caja envolvente del triángulo expandida en un radio de corteza $r_{\text{shell}} = 1,75 \cdot \Delta x_{\text{vóxel}}$ (donde $\Delta x_{\text{vóxel}} = W / V$). Para cada vóxel comprendido en dicha sub-rejilla cuya distancia ortogonal al plano del triángulo y cuya distancia euclídea exacta $d = \|\mathbf{p}_{\text{vóxel}} - \mathbf{q}\|$ no superen $r_{\text{shell}}$, el hilo cuantiza la distancia en 12 bits y la concatena en los bits más significativos con el índice de 20 bits del triángulo (soportando hasta $2^{20} = 1.048.575$ triángulos):
+  \item \textbf{Voxelización de corteza superficial (\texttt{JfaVoxelShell}):} En el shader \texttt{jfa\_\allowbreak seed\_\allowbreak voxelize.\allowbreak comp} se despacha un hilo de ejecución por cada triángulo de la malla. Cada hilo calcula la caja envolvente del triángulo expandida en un radio de corteza $r_{\text{shell}} = 1,75 \cdot \Delta x_{\text{vóxel}}$ (donde $\Delta x_{\text{vóxel}} = W / V$). Para cada vóxel comprendido en dicha sub-rejilla cuya distancia ortogonal al plano del triángulo y cuya distancia euclídea exacta $d = \|\mathbf{p}_{\text{vóxel}} - \mathbf{q}\|$ no superen $r_{\text{shell}}$, el hilo cuantiza la distancia en 12 bits y la concatena en los bits más significativos con el índice de 20 bits del triángulo (soportando hasta $2^{20} = 1.048.575$ triángulos):
   \begin{equation}
-    D_{\text{q}} = \text{uint}\!\left(\text{clamp}\!\left(\frac{d}{2\,\Delta x_{\text{vóxel}}}, 0, 1\right) \cdot 4095\right), \; S_{\text{pack}} = (D_{\text{q}} \ll 20) \mid (\text{triIdx} \;\&\; \text{0xFFFFF})
+    \begin{aligned}
+      D_{\text{q}} &= \text{uint}\!\left(\text{clamp}\!\left(\frac{d}{2\,\Delta x_{\text{vóxel}}}, 0, 1\right) \cdot 4095\right), \\
+      S_{\text{pack}} &= (D_{\text{q}} \ll 20) \mid (\text{triIdx} \;\&\; \text{0xFFFFF})
+    \end{aligned}
   \end{equation}
   Mediante la operación atómica \texttt{imageAtomicMin} sobre la textura \texttt{u\_seedAtomics}, el hardware gráfico compara en primer lugar los 12 bits superiores de distancia y adjudica el vóxel de forma determinista al triángulo más cercano.
   \item \textbf{Captura ortográfica en seis vistas (\texttt{JfaGBufferSplat}, \texttt{jfa\_seed\_gbuffer.comp}):} El modelo se rasteriza con el test de profundidad activo y sin descarte de caras traseras (\texttt{glDisable(GL\_CULL\_FACE)}) sobre un \textit{framebuffer} atlas de $3 \times 2$ vistas ortográficas ($\pm X, \pm Y, \pm Z$) con resolución de $256 \times 256$ píxeles por vista ($768 \times 512$ píxeles totales). El shader \texttt{gbuffer.frag} registra la posición en mundo y empaqueta la normal geométrica de captura en la componente escalar $w$ mediante proyección octaédrica cuantizada a 16 bits (\texttt{capture\_normal.glsl}). A continuación, \texttt{jfa\_seed\_gbuffer.comp} lanza un hilo por texel del atlas, transforma la posición al marco del volumen y ejecuta \texttt{imageAtomicMin} empaquetando la distancia cuantizada al centro del vóxel en los bits altos y el índice lineal del píxel en los $B = \lceil\log_2(W_{\text{atlas}} \cdot H_{\text{atlas}})\rceil$ bits bajos.
@@ -294,6 +297,24 @@ Se han diseñado dos modos experimentales de objeto dinámico seleccionables en 
   \item \textbf{Oclusor dinámico deformable de espesor variable (\texttt{StretchingBox}):} Consiste en un ortoedro procedimental cuya extensión varía armónicamente en sus ejes locales $X$ e $Y$ y cuyo espesor físico en el eje $Z$ puede ajustarse logarítmicamente entre $0,1\text{ mm}$ y $100\text{ mm}$. Dado que su geometría se deforma de manera no rígida en cada fotograma, sus semillas se capturan desde el G-Buffer sin acumulación temporal, permitiendo estudiar experimentalmente cómo la discretización en vóxeles y la corteza con signo mantienen la estanqueidad frente a fugas de luz (\textit{light leaking}) incluso cuando el espesor físico del polígono es varios órdenes de magnitud inferior al tamaño de vóxel.
 \end{enumerate}
 
+Tal como muestra la Figura~\ref{fig:sponza_dinamico_pec3}, el selector global de geometría permite contrastar desde el mismo punto de vista la reconstrucción directa de los volúmenes SDF estático y dinámico (junto con los marcadores de sus cajas delimitadoras) frente al renderizado de las mallas PBR originales iluminadas y sombreadas a través de dichos campos volumétricos.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_sponza_sdf_bounds.png}
+    \par\vspace{1mm}{\footnotesize (a) Volúmenes SDF ($128^3$ estático y $48^3$ dinámico) con marcas de límites}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_sponza_pbr_shadow.png}
+    \par\vspace{1mm}{\footnotesize (b) Mallas PBR originales con sombra dinámica trazada en SDF}
+  \end{minipage}
+  \caption{Escena 6 (\textit{Sponza Atrium}): contraste visual entre (a) la previsualización geométrica del volumen SDF estático de Sponza y del volumen dinámico local (esquinas en rosa) y (b) el renderizado con mallas PBR texturizadas y sombreado indirecto y dinámico trazado sobre los campos SDF.}
+  \label{fig:sponza_dinamico_pec3}
+\end{figure}
+
 \subsubsection{Diseño de las escenas de validación, inspector de cortes 2D e instrumentación en GPU}
 
 Para cubrir de forma progresiva todas las condiciones geométricas y lumínicas de evaluación, el visor estructura su banco de pruebas en las seis escenas detalladas en la Tabla~\ref{tab:escenas_diseno}. La Figura~\ref{fig:escena3_suzanne} muestra la Escena~3 renderizada en el visor, donde el volumen SDF de Suzanne generado mediante JFA 3D interactúa con las primitivas analíticas del pedestal y los dos orbes emisivos laterales, proyectando sombras suaves y recibiendo transferencia cromática indirecta cian y magenta.
@@ -329,6 +350,29 @@ Con el fin de examinar directamente el interior de las texturas tridimensionales
   \item \textbf{Modo de mapa de calor de error absoluto (\textit{Absolute Error Heatmap} $|f_{\text{JFA}} - f_{\text{ref}}|$):} Muestrea simultáneamente en la misma coordenada tridimensional $\mathbf{u} \in [0, 1]^3$ el volumen candidato generado por cualquiera de las variantes de JFA y el volumen de referencia exacto \texttt{m\_referenceSdfTexture} (\texttt{ExactBaseline} en \texttt{GL\_R32F}). La discrepancia absoluta $|f_{\text{JFA}}(\mathbf{u}) - f_{\text{ref}}(\mathbf{u})|$ se normaliza respecto a una escala de $2\,\Delta x_{\text{vóxel}}$ y se proyecta sobre una paleta perceptual de cinco nodos (azul oscuro $\to$ púrpura $\to$ rojo $\to$ naranja $\to$ amarillo brillante). Adicionalmente, el contorno cero de la solución de referencia se dibuja en color cian y cualquier vóxel donde exista discrepancia de signo ($(f_{\text{JFA}} < 0) \neq (f_{\text{ref}} < 0)$) se marca con un patrón damero magenta de alerta diagnóstica.
 \end{enumerate}
 
+Tal como muestra la Figura~\ref{fig:inspector_cortes_2d} sobre un corte horizontal central ($Y = 0,5$) de la malla Suzanne a resolución $128^3$, el inspector permite comprobar simultáneamente la continuidad de las isolíneas y del signo en \texttt{JfaVoxelShell} (a), verificar su error prácticamente nulo frente a \texttt{ExactBaseline} (b) y diagnosticar de forma directa las cavidades oculares internas ocluidas en la captura ortográfica exterior de seis vistas de \texttt{JfaGBufferSplat} (c).
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_isolines_y.png}
+    \par\vspace{1mm}{\footnotesize (a) Isolíneas y signo (\texttt{JfaVoxelShell})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_error_shell_y.png}
+    \par\vspace{1mm}{\footnotesize (b) Error $|f_{\text{JFA}} - f_{\text{ref}}|$ (\texttt{JfaVoxelShell})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_error_gbuffer_y.png}
+    \par\vspace{1mm}{\footnotesize (c) Error $|f_{\text{JFA}} - f_{\text{ref}}|$ (\texttt{JfaGBufferSplat})}
+  \end{minipage}
+  \caption{Inspector de cortes ortogonales 2D sobre Suzanne ($128^3$, plano $XZ$ en $Y = 0,5$, variante $\text{JFA}+1$): (a) clasificación de signo e isolíneas continuas; (b) mapa de calor de error absoluto para \texttt{JfaVoxelShell} ($\text{MAE} = 0,25\text{ mm}$, $99,995$ \% de coincidencia de signo); y (c) mapa de calor para \texttt{JfaGBufferSplat} ($\text{MAE} = 1,75\text{ mm}$), donde se evidencian en amarillo las concavidades oculares ocluidas para las seis vistas ortográficas exteriores.}
+  \label{fig:inspector_cortes_2d}
+\end{figure}
+
 Finalmente, el subsistema de instrumentación y perfilado en GPU combina dos niveles de medición complementarios expuestos en el panel lateral de Dear ImGui (que incluye además un marcador opcional en pantalla de las esquinas 3D del volumen estático en cian y del volumen dinámico en rosa mediante \texttt{volume\_bounds.vert}):
 
 \begin{itemize}
@@ -357,3 +401,7 @@ Para comprobar la corrección funcional del diseño antes de la batería experim
     Estabilidad temporal de SVGF en Sponza & Variación media inter-fotograma en bloques estáticos de $8\times 8$ píxeles con objeto móvil activo & Reducción de la fluctuación temporal de luminancia de \textbf{0,0199} a \textbf{0,0045} ($4,4\times$ más estable) & La reproyección dedicada del objeto móvil evita invalidar el historial temporal de la arquitectura estática. \\ \hline
   \end{tabularx}
 \end{table}
+
+Al contrastar estas comprobaciones preliminares con las hipótesis de trabajo formuladas en la Sección~2.5 se observan tendencias consistentes en los tres ejes evaluados. En relación con \textbf{H1} (escalabilidad temporal), la generación completa de Suzanne a $128^3$ se sitúa en $8,75\text{ ms}$ con \texttt{JfaVoxelShell} y en $8,13\text{ ms}$ con \texttt{JfaGBufferSplat} (variante $\text{JFA}+1$), mientras que la caché del volumen estático de Crytek Sponza ($262.267$ triángulos) evita reconstrucciones por fotograma ($0,00\text{ ms}$). Respecto a \textbf{H2} (compromiso entre precisión y memoria), \texttt{JfaVoxelShell} alcanza un error medio sub-milimétrico ($0,68\text{ mm}$ en las pruebas a $64^3$ y $0,25\text{ mm}$ a $128^3$, muy por debajo del tamaño de vóxel) con más del $99,99$ \% de coincidencia de signo, y el formato \texttt{GL\_R16F} reduce a la mitad la VRAM estática con $\text{MAE} < 10^{-4}\text{ m}$; en cambio, el mapa de calor de la Figura~\ref{fig:inspector_cortes_2d}(c) evidencia que \texttt{JfaGBufferSplat} eleva el MAE a $1,75\text{ mm}$ al no observar cavidades internas ocluidas. Por último, en cuanto a \textbf{H3} (viabilidad en iluminación interactiva), la compensación de $0,55\,\Delta x_{\text{vóxel}}$, la guarda híbrida de signo y el volumen dinámico local de $48^3$ permiten trazar el atrio de Sponza en $4,31\text{ ms}$ ($128^3$) y $3,70\text{ ms}$ ($256^3$) mejorando en $4,4\times$ la estabilidad temporal de SVGF ante movimiento.
+
+Estas mediciones validan la arquitectura y confirman el cumplimiento funcional de los objetivos OE2 a OE5 al cierre de la PEC~3. La campaña sistemática del Capítulo~5 (PEC~4) completará el barrido cuantitativo comparando los tiempos desglosados por etapa (\texttt{seed}, \texttt{flood} y \texttt{finalize}), el consumo máximo de VRAM temporal y las curvas de error numérico de \texttt{ExactBaseline} frente a las tres variantes de JFA ($\text{JFA}$, $\text{JFA}+1$ y $1+\text{JFA}$) en todo el rango de resoluciones de $32^3$ a $256^3$, dando sustento empírico a las conclusiones finales del Capítulo~6.

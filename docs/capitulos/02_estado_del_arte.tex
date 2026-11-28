@@ -31,7 +31,7 @@ A diferencia de las primitivas analíticas (esferas, cilindros, cajas) cuyas fun
 
 Dado un punto de consulta $p \in \mathbb{R}^3$ (correspondiente al centro espacial de un vóxel) y un triángulo tridimensional $T$ definido por sus tres vértices ordenados $\{v_0, v_1, v_2\}$, los vectores directores de sus aristas se expresan como $e_0 = v_1 - v_0$ y $e_1 = v_2 - v_0$. El vector normal no normalizado al plano que contiene al triángulo viene dado por el producto vectorial $n_T = e_0 \times e_1$.
 
-El cálculo de la distancia euclídea mínima entre $p$ y el triángulo $T$, denotada como $d(p, T) = \min_{q \in T} \|p - q\|$, no puede resolverse simplemente calculando la distancia ortogonal al plano infinito que lo contiene, ya que la proyección ortogonal del punto puede quedar fuera de los límites geométricos del triángulo \cite{ericson2004}. Siguiendo la formulación geométrica de regiones de Voronoi planares, el triángulo delimita siete regiones disjuntas en el espacio: la cara interior, tres aristas y tres vértices.
+El cálculo de la distancia euclídea mínima entre $p$ y el triángulo $T$, expresada como $d(p, T) = \min_{q \in T} \|p - q\|$, no puede resolverse simplemente calculando la distancia ortogonal al plano infinito que lo contiene, ya que la proyección ortogonal del punto puede quedar fuera de los límites geométricos del triángulo \cite{ericson2004}. Siguiendo la formulación geométrica de regiones de Voronoi planares, el triángulo delimita siete regiones disjuntas en el espacio: la cara interior, tres aristas y tres vértices.
 
 La parametrización de cualquier punto sobre el plano del triángulo se define en coordenadas baricéntricas o afines como:
 
