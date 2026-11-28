@@ -77,6 +77,7 @@ const float NORMAL_EPSILON = 0.0001;
 
 // HG_SDF shapes and operators
 #include "hg_sdf.glsl"
+#include "capture_normal.glsl"
 
 // Perlin noise and helpers
 float hash(vec2 p)
@@ -238,6 +239,15 @@ float linearizeGBufferDepth(float d)
 // Injected shape helper functions or scene definitions
 #include "helper_functions"
 
+// Give the offset between the stored mesh distance and the zero level of the static volume.
+float meshShellOffset()
+{
+	// Cover the <= 0.5 voxel trilinear maximum of an unsigned distance field on any 2D surface.
+	if (u_unsignedMeshDistance == 1)
+		return 0.55 * u_sdfTextureWorldSize / float(textureSize(t_sdfTexture3D, 0).x);
+	return 0.0;
+}
+
 float sample3DTextureSdf(vec3 p)
 {
 	vec3 q = p - u_sdfTextureOffset;
@@ -247,13 +257,7 @@ float sample3DTextureSdf(vec3 p)
 
 	vec3 uvw = (q / u_sdfTextureWorldSize) + 0.5;
 	float texDist = textureLod(t_sdfTexture3D, clamp(uvw, 0.0, 1.0), 0.0).r;
-
-	if (u_unsignedMeshDistance == 1)
-	{
-		// Cover the <= 0.5 voxel trilinear maximum of an unsigned distance field on any 2D surface.
-		float voxelSize = u_sdfTextureWorldSize / float(textureSize(t_sdfTexture3D, 0).x);
-		texDist -= 0.55 * voxelSize;
-	}
+	texDist -= meshShellOffset();
 
 	if (distToBox > 0.0)
 	{
@@ -321,16 +325,42 @@ struct RayHit
 {
 	float dist;
 	bool hit;
+	bool blockedInside;
 };
 
-RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool occlusionOnly)
+// Secondary rays that start inside the static volume shell use a shell escape test.
+// The escape frame is the true surface: escapeNormal is its geometric normal (zero for primary rays),
+// and escapeOffset is the height of the ray origin above that surface.
+RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool occlusionOnly, vec3 escapeNormal, float escapeOffset)
 {
 	bool useVolume = sampleStaticVolume && u_enableSdf3DTexture == 1;
 	float voxelSize = useVolume ? u_sdfTextureWorldSize / float(textureSize(t_sdfTexture3D, 0).x) : 0.0;
+	float volumeHitTol = max(RAYMARCH_EPSILON, voxelSize * 0.05);
 	float traveled = startDistance;
 	float previousT = traveled;
 	float previousDist = 0.0;
 	int stepLimit = useVolume ? 2 * MAX_STEPS : MAX_STEPS;
+
+	// Give local reliefs 1.45 voxels to clear, then enforce the own-plane clearance bounds.
+	float shellOffset = useVolume ? meshShellOffset() : 0.0;
+	float localReliefDist = voxelSize * 1.45;
+	float planeDrop = max(escapeOffset, voxelSize * 0.125) + voxelSize * 0.03;
+	float maxOwnShellHeight = shellOffset + volumeHitTol + voxelSize * 0.15;
+	float maxEscapeDist = voxelSize * 6.0;
+	float normalRate = dot(rd, escapeNormal);
+	float baseClearance = escapeOffset;
+
+	bool escapingVolume = false;
+	if (dot(escapeNormal, escapeNormal) > 0.0 && useVolume && traveled <= maxDistance)
+	{
+		vec3 startSurface = sceneSdf(ro + traveled * rd);
+		escapingVolume = (int(startSurface.y) == u_sdfTextureMaterialId) && (startSurface.x < volumeHitTol);
+		// A ray that points into its own surface goes through solid material.
+		if (escapingVolume && normalRate <= 0.0)
+			return RayHit(traveled, true, true);
+		if (u_unsignedMeshDistance == 0)
+			baseClearance = min(escapeOffset, startSurface.x);
+	}
 
 	for (int i = 0; i < stepLimit && traveled <= maxDistance; ++i)
 	{
@@ -339,12 +369,53 @@ RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool o
 		float distance = surface.x;
 		bool fromVolume = useVolume && int(surface.y) == u_sdfTextureMaterialId;
 
+		// Let secondary rays exit the shell of their own surface, and block rays that meet a different surface.
+		if (escapingVolume)
+		{
+			if (!fromVolume)
+			{
+				escapingVolume = false;
+			}
+			else if (distance >= volumeHitTol)
+			{
+				escapingVolume = false;
+				previousT = traveled;
+				previousDist = distance;
+			}
+			else
+			{
+				if (occlusionOnly && traveled == maxDistance)
+					return RayHit(traveled, false, false);
+
+				// Past local reliefs, block rays whose clearance drops below the own-plane bound or stalls inside a wall.
+				if (traveled > localReliefDist)
+				{
+					float clearance = distance + shellOffset;
+					float ownPlaneHeight = baseClearance + traveled * normalRate;
+					if (clearance < ownPlaneHeight - planeDrop
+						|| ownPlaneHeight > maxOwnShellHeight
+						|| traveled > maxEscapeDist)
+					{
+						return RayHit(traveled, true, true);
+					}
+				}
+
+				float escapeStep = max(abs(distance) * 0.85, voxelSize * 0.06);
+				previousT = traveled;
+				previousDist = distance;
+				traveled += escapeStep;
+				if (occlusionOnly)
+					traveled = min(traveled, maxDistance);
+				continue;
+			}
+		}
+
 		// Check crossings before a signed distance can move the ray backwards.
 		if ((useVolume || occlusionOnly) && i > 0 && (distance < 0.0) != (previousDist < 0.0))
 		{
 			// A sign change between samples is enough to confirm occlusion.
 			if (occlusionOnly)
-				return RayHit(previousT, true);
+				return RayHit(previousT, true, false);
 
 			float lo = previousT;
 			float hi = traveled;
@@ -357,19 +428,19 @@ RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool o
 				else
 					hi = mid;
 			}
-			return RayHit((lo + hi) * 0.5, true);
+			return RayHit((lo + hi) * 0.5, true, false);
 		}
 
 		float hitTolerance = max(RAYMARCH_EPSILON, traveled * 0.001);
 		if (fromVolume)
 		{
-			hitTolerance = min(hitTolerance, max(RAYMARCH_EPSILON, voxelSize * 0.05));
+			hitTolerance = min(hitTolerance, volumeHitTol);
 		}
 		if (abs(distance) < hitTolerance)
-			return RayHit(traveled, true);
+			return RayHit(traveled, true, false);
 
 		if (occlusionOnly && traveled == maxDistance)
-			return RayHit(traveled, false);
+			return RayHit(traveled, false, false);
 
 		float advance = useVolume ? abs(distance) : distance;
 		if (fromVolume && u_approximateMeshDistance == 1)
@@ -391,9 +462,9 @@ RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool o
 	if (!useVolume && traveled <= maxDistance)
 	{
 		float finalDistance = sceneSdf(ro + traveled * rd).x;
-		return RayHit(traveled, abs(finalDistance) < max(RAYMARCH_EPSILON, traveled * 0.002));
+		return RayHit(traveled, abs(finalDistance) < max(RAYMARCH_EPSILON, traveled * 0.002), false);
 	}
-	return RayHit(traveled, false);
+	return RayHit(traveled, false, false);
 }
 
 vec3 get3DTextureNormal(vec3 p)
@@ -542,7 +613,7 @@ vec3 dynamicFieldNormal(sampler3D field, vec3 p, vec3 direction)
 	return faceforward(n, direction, n);
 }
 
-vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 firstN, vec2 surfaceParams, inout uint state)
+vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 firstN, vec3 firstGeomN, vec2 surfaceParams, inout uint state)
 {
 #ifdef GEOMETRY_PREVIEW
 	float facing = max(dot(firstN, -rd), 0.0);
@@ -572,7 +643,10 @@ vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 first
 		fresnelPower = mix(50.0, 1.0, currentF0);
 
 		vec3 N = surfaceNormal;
-		vec3 rayOrigin = p + N * getSurfaceBias(p);
+		vec3 offsetN = (bounce == 0) ? firstGeomN : N;
+		// Use one continuous offset; rayMarch lets the ray escape the shell of its own surface.
+		float originBias = getSurfaceBias(p);
+		vec3 rayOrigin = p + offsetN * originBias;
 		float startDistance = u_enableSdf3DTexture == 1 ? RAYMARCH_EPSILON : u_near;
 
 		bool terminalBounce = bounce == u_rayBounces && bounce > 0;
@@ -650,10 +724,10 @@ vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 first
 			if (all(equal(contribution, vec3(0.0))))
 				continue;
 
-			RayHit shadowHit = rayMarch(rayOrigin, L, startDistance, min(lightDist, u_far), true);
+			RayHit shadowHit = rayMarch(rayOrigin, L, startDistance, min(lightDist, u_far), true, offsetN, originBias);
 			if (!shadowHit.hit || shadowHit.dist >= lightDist)
 			{
-				if (u_hasDynamicField == 0 || currentMatId == 15 || dynamicFieldHit(t_dynamicField, p + N * RAYMARCH_EPSILON, L, lightDist, true) < 0.0)
+				if (u_hasDynamicField == 0 || currentMatId == 15 || dynamicFieldHit(t_dynamicField, p + offsetN * RAYMARCH_EPSILON, L, lightDist, true) < 0.0)
 					directLighting += contribution;
 			}
 		}
@@ -687,9 +761,9 @@ vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 first
 		vec3 bounceDir = isSpecular ? specularDir : diffuseDir;
 		currentRd = bounceDir;
 
-		RayHit bounceHit = rayMarch(rayOrigin, bounceDir, startDistance, u_far, false);
+		RayHit bounceHit = rayMarch(rayOrigin, bounceDir, startDistance, u_far, false, offsetN, originBias);
 		float d = bounceHit.dist;
-		vec3 dynamicOrigin = p + N * RAYMARCH_EPSILON;
+		vec3 dynamicOrigin = p + offsetN * RAYMARCH_EPSILON;
 		float dynamicT = -1.0;
 		if (u_hasDynamicField != 0 && currentMatId != 15)
 		{
@@ -698,6 +772,10 @@ vec3 shadeSurface(vec3 p, vec3 rd, vec3 initialColor, int materialId, vec3 first
 		}
 		bool hitDynamic = dynamicT >= 0.0;
 		if (hitDynamic) d = dynamicT;
+		if (!hitDynamic && bounceHit.blockedInside)
+		{
+			break;
+		}
 
 		if (isSpecular)
 			throughput *= mix(vec3(1.0), currentAlbedo, currentF0);
@@ -792,7 +870,7 @@ HitData render(in vec2 uv, inout uint state)
 	float meshDepthLinear = linearizeGBufferDepth(meshDepthSample);
 
 	sampleStaticVolume = u_meshView == 0;
-	RayHit sdfHit = rayMarch(ro, rd, u_near, u_far, false);
+	RayHit sdfHit = rayMarch(ro, rd, u_near, u_far, false, vec3(0.0), 0.0);
 	float dynamicT = -1.0;
 	if (u_meshView == 0 && u_hasDynamicField != 0)
 	{
@@ -801,7 +879,7 @@ HitData render(in vec2 uv, inout uint state)
 		if (t >= 0.0) dynamicT = t + u_near;
 	}
 	bool dynamicPrimary = dynamicT >= 0.0;
-	if (dynamicPrimary) sdfHit = RayHit(dynamicT, true);
+	if (dynamicPrimary) sdfHit = RayHit(dynamicT, true, false);
 	float object = sdfHit.dist;
 	bool sdfValid = sdfHit.hit && (object < u_far);
 
@@ -830,10 +908,13 @@ HitData render(in vec2 uv, inout uint state)
 	if (meshInFront)
 	{
 		vec3 meshAlbedo = texelFetch(t_gbufferAlbedo, pixelCoord, 0).rgb;
-		vec3 meshWorldPos = texelFetch(t_gbufferWorldPos, pixelCoord, 0).rgb;
+		vec4 worldPosSample = texelFetch(t_gbufferWorldPos, pixelCoord, 0);
+		vec3 meshWorldPos = worldPosSample.rgb;
+		vec3 rawGeomNorm = unpackCaptureNormal(worldPosSample.w);
+		vec3 geomNormal = faceforward(rawGeomNorm, rd, rawGeomNorm);
 		vec4 normalSample = texelFetch(t_gbufferNormal, pixelCoord, 0);
 		vec3 rawNorm = normalSample.rgb;
-		vec3 meshNormal = length(rawNorm) > 0.001 ? normalize(rawNorm) : vec3(0.0, 1.0, 0.0);
+		vec3 meshNormal = length(rawNorm) > 0.001 ? normalize(rawNorm) : geomNormal;
 
 		int materialId = texelFetch(t_gbufferMaterial, pixelCoord, 0).r;
 		hit.dynamicSurface = u_hasDynamicField != 0 && materialId == 15;
@@ -841,7 +922,7 @@ HitData render(in vec2 uv, inout uint state)
 		if (params.x < 0.0) meshAlbedo *= getMaterial(meshWorldPos, materialId);
 		sampleStaticVolume = true;
 
-		vec3 col = shadeSurface(meshWorldPos, rd, meshAlbedo, materialId, meshNormal, params, state);
+		vec3 col = shadeSurface(meshWorldPos, rd, meshAlbedo, materialId, meshNormal, geomNormal, params, state);
 
 		// Fog at mesh depth (Euclidean distance along ray)
 		float meshEuclideanDist = meshDepthLinear / absCosAngle;
@@ -885,7 +966,7 @@ HitData render(in vec2 uv, inout uint state)
 		}
 
 		sampleStaticVolume = true;
-		vec3 col = shadeSurface(p, rd, baseColor, materialId, norm, vec2(-1), state);
+		vec3 col = shadeSurface(p, rd, baseColor, materialId, norm, norm, vec2(-1), state);
 
 		// Fog at SDF depth (Euclidean distance along ray)
 		float fog = smoothstep(fogStart, fogEnd, object);
