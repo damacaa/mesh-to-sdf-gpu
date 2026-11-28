@@ -66,6 +66,7 @@ Run the interactive viewer from the root directory of the repository:
 ### Controls
 
 - **Right Mouse Button + Drag**: Rotate the camera.
+- **Mouse Wheel**: Adjust camera field of view (FOV).
 - **W / A / S / D**: Move the camera horizontally.
 - **Space / Left Ctrl (or E / Q)**: Move the camera up or down.
 - **1 - 6**: Switch between the six predefined validation scenes (Cornell Box, Primitives Showcase, Hybrid Mesh + SDF, 3D Texture Only, 3D Texture Room, and Sponza Atrium).

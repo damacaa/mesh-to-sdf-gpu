@@ -10,7 +10,7 @@ namespace renderer
 {
 	namespace
 	{
-		constexpr float defaultDynamicModelExtent = 4.0f;
+		constexpr float defaultDynamicModelExtent = 3.0f;
 
 		int clampedDynamicResolution(int resolution)
 		{
@@ -217,7 +217,7 @@ namespace renderer
 		m_filteredHistory = Texture(width, height, Texture::TextureType::LinearData);
 		m_historyValid = false;
 
-		// 4. Ãƒâ‚¬-Trous Wavelet filter ping-pong buffers
+		// 4. A-Trous Wavelet filter ping-pong buffers
 		m_atrousPingTexture = Texture(width, height, Texture::TextureType::LinearData);
 		m_atrousPongTexture = Texture(width, height, Texture::TextureType::LinearData);
 
@@ -288,6 +288,7 @@ namespace renderer
 		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate;
 		m_config.accumulateCameraSdfSeeds = scene.accumulateCameraSdfSeeds;
 		m_config.unsignedMeshDistance = scene.unsignedMeshDistance;
+		m_config.showTexturedMeshes = scene.showTexturedMeshes;
 		m_config.dynamicResolution = scene.dynamicResolution;
 		m_config.dynamicGridSize = scene.dynamicGridSize;
 
@@ -1144,7 +1145,7 @@ namespace renderer
 			m_quad.draw();
 			glEnable(GL_DEPTH_TEST);
 
-			// --- Pass 3.2: Multi-Scale Ãƒâ‚¬-Trous Wavelet Filter Passes ---
+			// --- Pass 3.2: Multi-Scale A-Trous Wavelet Filter Passes ---
 			finalFilteredTexture = &m_temporalIllum[m_temporalIdx];
 
 			int iterations = std::clamp(m_config.atrousIterations, 0, 5);

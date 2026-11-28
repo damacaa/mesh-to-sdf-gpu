@@ -187,13 +187,14 @@ void testGlobalGeometrySelection()
     renderer::PathTracerPipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
     const auto scenes = renderer::getPredefinedScenes();
 
-    // Compare the visible models in Sponza and in the pedestal scene.
-    pipeline.getConfig().showTexturedMeshes = true;
+    // Compare the visible models in Sponza (textured meshes by default) and in the pedestal scene (SDF by default).
     for (int index : {5, 2})
     {
         const auto& scene = scenes[index];
         pipeline.setScene(scene, index);
-        require(pipeline.getConfig().showTexturedMeshes, "Changing scenes reset the global geometry selection.");
+        require(pipeline.getConfig().showTexturedMeshes == (index == 5),
+            "Scene default geometry view did not match the scene definition.");
+        pipeline.getConfig().showTexturedMeshes = true;
         renderer::Camera camera(scene.cameraPosition);
         camera.yaw = scene.cameraYaw;
         camera.pitch = scene.cameraPitch;
@@ -298,7 +299,7 @@ void testMovingDynamicMeshShadow()
     require(pipeline.getConfig().dynamicResolution == 64 && pipeline.getConfig().dynamicGridSize == 3.5f,
         "Scene overrides for dynamic resolution and size did not apply.");
     pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
-    require(pipeline.getConfig().dynamicResolution == 48 && pipeline.getConfig().dynamicGridSize == 4.0f,
+    require(pipeline.getConfig().dynamicResolution == 48 && pipeline.getConfig().dynamicGridSize == 3.0f,
         "Default dynamic resolution and size did not restore on scene switch.");
 
     // Verify the moving mesh rotates 180 degrees between +X and -X travel at the same position (x = 1.5).

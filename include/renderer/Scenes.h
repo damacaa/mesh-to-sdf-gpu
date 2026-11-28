@@ -20,7 +20,7 @@ namespace renderer
 		std::vector<Light3D> lights;
 		bool hasDynamicObject = false;
 		int dynamicResolution = 48;
-		float dynamicGridSize = 4.0f;
+		float dynamicGridSize = 3.0f;
 
 		// 3D SDF Texture Configuration for this scene
 		bool enableSdf3DTexture = true;
@@ -30,12 +30,13 @@ namespace renderer
 		int sdfTextureMaterialId = 14;
 		SdfMethod sdfMethod = SdfMethod::ExactBaseline;
 		JfaVariant jfaVariant = JfaVariant::JfaPlus1;
-		SdfFormat sdfFormat = SdfFormat::R32F;
+		SdfFormat sdfFormat = SdfFormat::R16F;
 		std::string sdfModelPath = "assets/monkey/demo.gltf";
 		bool autoFitSdfMesh = true;
 		bool realtimeSdfUpdate = false;
 		bool accumulateCameraSdfSeeds = true;
 		bool unsignedMeshDistance = false;
+		bool showTexturedMeshes = false;
 	};
 
 	inline std::vector<SceneDefinition> getPredefinedScenes()
@@ -151,7 +152,7 @@ namespace renderer
 			cornell.sdfTextureMaterialId = 14;
 			cornell.sdfMethod = SdfMethod::ExactBaseline;
 			cornell.jfaVariant = JfaVariant::JfaPlus1;
-			cornell.sdfFormat = SdfFormat::R32F;
+			cornell.sdfFormat = SdfFormat::R16F;
 			cornell.sdfModelPath = "assets/monkey/demo.gltf";
 			cornell.autoFitSdfMesh = true;
 
@@ -174,7 +175,7 @@ namespace renderer
 			primitives.sdfTextureMaterialId = 14;
 			primitives.sdfMethod = SdfMethod::ExactBaseline;
 			primitives.jfaVariant = JfaVariant::JfaPlus1;
-			primitives.sdfFormat = SdfFormat::R32F;
+			primitives.sdfFormat = SdfFormat::R16F;
 			primitives.sdfModelPath.clear();
 			primitives.autoFitSdfMesh = true;
 
@@ -367,7 +368,7 @@ namespace renderer
 			hybrid.sdfTextureMaterialId = 9;
 			hybrid.sdfMethod = SdfMethod::JfaVoxelShell;
 			hybrid.jfaVariant = JfaVariant::JfaPlus1;
-			hybrid.sdfFormat = SdfFormat::R32F;
+			hybrid.sdfFormat = SdfFormat::R16F;
 			hybrid.sdfModelPath = "assets/monkey/demo.gltf";
 			hybrid.autoFitSdfMesh = true;
 
@@ -395,7 +396,7 @@ namespace renderer
 			textureOnly.sdfTextureMaterialId = 14;
 			textureOnly.sdfMethod = SdfMethod::JfaVoxelShell;
 			textureOnly.jfaVariant = JfaVariant::JfaPlus1;
-			textureOnly.sdfFormat = SdfFormat::R32F;
+			textureOnly.sdfFormat = SdfFormat::R16F;
 			textureOnly.sdfModelPath = "assets/monkey/demo.gltf";
 			textureOnly.autoFitSdfMesh = true;
 			textureOnly.unsignedMeshDistance = false;
@@ -444,7 +445,7 @@ namespace renderer
 			roomScene.sdfTextureMaterialId = 14;
 			roomScene.sdfMethod = SdfMethod::JfaGBufferSplat;
 			roomScene.jfaVariant = JfaVariant::JfaPlus1;
-			roomScene.sdfFormat = SdfFormat::R32F;
+			roomScene.sdfFormat = SdfFormat::R16F;
 			roomScene.sdfModelPath = "assets/monkey/demo.gltf";
 			roomScene.autoFitSdfMesh = true;
 			roomScene.unsignedMeshDistance = false;
@@ -490,10 +491,11 @@ namespace renderer
 			sponza.sdfTextureMaterialId = 14;
 			sponza.sdfMethod = SdfMethod::JfaVoxelShell;
 			sponza.jfaVariant = JfaVariant::JfaPlus1;
-			sponza.sdfFormat = SdfFormat::R32F;
+			sponza.sdfFormat = SdfFormat::R16F;
 			sponza.sdfModelPath = "assets/sponza-gltf-pbr/sponza.glb";
 			sponza.autoFitSdfMesh = true;
 			sponza.unsignedMeshDistance = true;
+			sponza.showTexturedMeshes = true;
 
 			sponza.materials.resize(16);
 			sponza.materials[0].name = "Default";

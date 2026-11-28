@@ -29,8 +29,8 @@ namespace renderer
 			unsigned int renderWidth = 960;
 			unsigned int renderHeight = 540;
 			int maxAccumulationFrames = 120;
-			int rayBounces = 3;
-			float contrast = 1.15f;
+			int rayBounces = 2;
+			float contrast = 1.0f;
 			bool enableAntialiasing = true;
 			bool geometryPreview = false;
 			bool showVolumeBounds = false;
@@ -39,21 +39,21 @@ namespace renderer
 			bool pauseDynamicObject = false;
 			bool useDynamicReference = false;
 			int dynamicResolution = 48;
-			float dynamicGridSize = 4.0f;
+			float dynamicGridSize = 3.0f;
 			float boxThicknessMm = 10.0f;
 			bool fixedBoxPose = false;
 			bool collectGpuTimings = false;
 
 			// SVGF Denoising Parameters
 			bool enableDenoising = true;
-			int atrousIterations = 4;
+			int atrousIterations = 2;
 			float temporalAlpha = 0.15f;
 			int maxHistoryFrames = 32;
 			float phiNormal = 32.0f;
 			float phiDepth = 0.1f;
 			float phiLuminance = 4.0f;
 			int historyFixFrames = 4;          // Frames of spatial prefilter after disocclusion (0 = off)
-			float maxFilterRadiusScale = 4.0f; // Max ÃƒÂ -trous radius multiplier for short history (1 = off)
+			float maxFilterRadiusScale = 4.0f; // Max a-trous radius multiplier for short history (1 = off)
 			bool demodulateAlbedo = true;
 			int debugView = 0;
 
@@ -65,7 +65,7 @@ namespace renderer
 			int sdfTextureMaterialId = 14;
 			SdfMethod sdfMethod = SdfMethod::ExactBaseline;
 			JfaVariant jfaVariant = JfaVariant::JfaPlus1;
-			SdfFormat sdfFormat = SdfFormat::R32F;
+			SdfFormat sdfFormat = SdfFormat::R16F;
 			std::string sdfModelPath = "assets/monkey/demo.gltf";
 			bool autoFitSdfMesh = true;
 			bool realtimeSdfUpdate = false;
@@ -251,7 +251,7 @@ namespace renderer
 		Texture m_filteredHistory;
 		bool m_historyValid = false;
 
-		// SVGF Multi-Scale Ãƒâ‚¬-Trous Wavelet filter ping-pong resources
+		// SVGF Multi-Scale A-Trous Wavelet filter ping-pong resources
 		Texture m_atrousPingTexture;
 		Texture m_atrousPongTexture;
 		Framebuffer m_atrousPingFbo;

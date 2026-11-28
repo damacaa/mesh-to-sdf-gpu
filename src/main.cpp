@@ -125,9 +125,9 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 	renderer::PathTracerPipeline::Config config;
 	config.renderWidth = windowWidth;
 	config.renderHeight = windowHeight;
-	config.rayBounces = 3;
+	config.rayBounces = 2;
 	config.maxAccumulationFrames = 150;
-	config.contrast = 1.15f;
+	config.contrast = 1.0f;
 	config.collectGpuTimings = !isTestMode;
 
 	renderer::PathTracerPipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
@@ -147,6 +147,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 			scenes[currentSceneIndex].autoFitSdfMesh = pipeline.getConfig().autoFitSdfMesh;
 			scenes[currentSceneIndex].realtimeSdfUpdate = pipeline.getConfig().realtimeSdfUpdate;
 			scenes[currentSceneIndex].accumulateCameraSdfSeeds = pipeline.getConfig().accumulateCameraSdfSeeds;
+			scenes[currentSceneIndex].showTexturedMeshes = pipeline.getConfig().showTexturedMeshes;
 
 			currentSceneIndex = newIndex;
 			pipeline.setScene(scenes[currentSceneIndex], currentSceneIndex);
@@ -165,7 +166,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 	bool takeScreenshotRequested = false;
 	std::string lastScreenshotPath;
 	bool showUi = true;
-	bool enableFpsLimit = false;
+	bool enableFpsLimit = !isTestMode;
 	int targetFps = 60;
 	float smoothedWorkMs = 0.0f;
 	float smoothedIdleMs = 0.0f;
@@ -284,6 +285,14 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 					if (mouseLooking)
 					{
 						camera.processMouseMovement(event.motion.xrel, event.motion.yrel);
+						pipeline.resetAccumulation();
+					}
+					break;
+
+				case SDL_EVENT_MOUSE_WHEEL:
+					if (!io.WantCaptureMouse && event.wheel.y != 0.0f)
+					{
+						camera.fov = std::clamp(camera.fov - event.wheel.y * 2.5f, 20.0f, 100.0f);
 						pipeline.resetAccumulation();
 					}
 					break;
@@ -769,7 +778,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 								"Surface Albedo"
 							};
 							ImGui::Combo("View Mode", &pipeline.getConfig().debugView, debugViewNames, IM_ARRAYSIZE(debugViewNames));
-							if (ImGui::SliderInt("Ã€-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5))
+							if (ImGui::SliderInt("\xC3\x80-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5))
 							{
 								pipeline.resetAccumulation(true);
 							}
@@ -855,11 +864,11 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 						}
 
 						bool orientationChanged = false;
-						if (ImGui::SliderFloat("Yaw", &camera.yaw, -360.0f, 360.0f, "%.1fÂ°"))
+						if (ImGui::SliderFloat("Yaw", &camera.yaw, -360.0f, 360.0f, "%.1f\xC2\xB0"))
 						{
 							orientationChanged = true;
 						}
-						if (ImGui::SliderFloat("Pitch", &camera.pitch, -89.0f, 89.0f, "%.1fÂ°"))
+						if (ImGui::SliderFloat("Pitch", &camera.pitch, -89.0f, 89.0f, "%.1f\xC2\xB0"))
 						{
 							orientationChanged = true;
 						}
@@ -881,7 +890,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 						}
 
 						ImGui::SeparatorText("Optics & Projection");
-						if (ImGui::SliderFloat("FOV", &camera.fov, 20.0f, 100.0f, "%.1fÂ°"))
+						if (ImGui::SliderFloat("FOV", &camera.fov, 20.0f, 100.0f, "%.1f\xC2\xB0"))
 						{
 							camera.updateMatrix(windowWidth, windowHeight);
 							pipeline.resetAccumulation();
