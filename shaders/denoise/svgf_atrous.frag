@@ -2,11 +2,11 @@
 
 layout(location = 0) out vec4 out_filtered; // RGB = filtered illumination, A = filtered variance
 
-in vec2 v_texCoord;
-
 uniform sampler2D t_illumination; // RGB = illumination, A = variance
 uniform sampler2D t_normal;       // RGB = world normal, A = hit mask
-uniform sampler2D t_worldPos;     // RGB = world position, A = 1.0
+uniform sampler2D t_worldPos;     // RGB = world position, A = signed material ID
+uniform sampler2D t_albedo;       // A = minimum modulation factor
+uniform int u_demodulateAlbedo;
 
 uniform int u_stepSize;           // 1, 2, 4, 8, ...
 uniform vec2 u_resolution;
@@ -25,11 +25,11 @@ float luminance(vec3 color)
 	return dot(color, vec3(0.2126, 0.7152, 0.0722));
 }
 
-float prefilterVariance(ivec2 pixel, float fallback)
+vec2 localGuide(ivec2 pixel, vec4 surface, vec3 normal, float centerLum, float centerVariance)
 {
-	// Smooth only the variance used by the luminance weight, at every wavelet scale.
+	// Use the local mean as a guide where noise explains the luminance differences.
 	const float gaussian[3] = float[3](0.25, 0.5, 0.25);
-	float sum = 0.0;
+	vec3 sum = vec3(0.0);
 	float weightSum = 0.0;
 	for (int y = -1; y <= 1; ++y)
 	{
@@ -37,20 +37,29 @@ float prefilterVariance(ivec2 pixel, float fallback)
 		{
 			ivec2 tap = pixel + ivec2(x, y);
 			if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, ivec2(u_resolution)))) continue;
-			if (texelFetch(t_normal, tap, 0).a < 0.5) continue;
-			float variance = texelFetch(t_illumination, tap, 0).a;
-			if (isnan(variance) || isinf(variance) || variance < 0.0) continue;
+			vec4 neighbor = texelFetch(t_worldPos, tap, 0);
+			if (neighbor.w != surface.w || abs(dot(normal, neighbor.xyz - surface.xyz)) > u_phiDepth) continue;
+			vec4 tapNormal = texelFetch(t_normal, tap, 0);
+			if (tapNormal.a < 0.5 || dot(normal, tapNormal.xyz) <= 0.75) continue;
+			vec4 sampleValue = texelFetch(t_illumination, tap, 0);
+			if (any(isnan(sampleValue)) || any(isinf(sampleValue)) || sampleValue.a < 0.0) continue;
+			float lum = luminance(sampleValue.rgb);
 			float weight = gaussian[x + 1] * gaussian[y + 1];
-			sum += variance * weight;
+			sum += vec3(lum, lum * lum, sampleValue.a) * weight;
 			weightSum += weight;
 		}
 	}
-	return weightSum > 0.0 ? sum / weightSum : fallback;
+	if (weightSum <= 0.0) return vec2(centerLum, centerVariance);
+	vec3 means = sum / weightSum;
+	float spread = max(means.y - means.x * means.x, 0.0);
+	float noiseFraction = clamp(min(centerVariance, means.z) / max(spread, 1e-8), 0.0, 1.0);
+	return vec2(mix(centerLum, means.x, noiseFraction), means.z);
 }
 
 void main()
 {
-	vec4 centerIllumVar = texture(t_illumination, v_texCoord);
+	ivec2 pixel = ivec2(gl_FragCoord.xy);
+	vec4 centerIllumVar = texelFetch(t_illumination, pixel, 0);
 	vec3 centerColor = centerIllumVar.rgb;
 	float centerVariance = centerIllumVar.a;
 
@@ -63,7 +72,7 @@ void main()
 		centerVariance = 0.0;
 	}
 
-	vec4 centerNormalSample = texture(t_normal, v_texCoord);
+	vec4 centerNormalSample = texelFetch(t_normal, pixel, 0);
 	vec3 centerNormal = centerNormalSample.rgb;
 	float centerHit = centerNormalSample.a;
 
@@ -74,16 +83,20 @@ void main()
 		return;
 	}
 
-	vec3 centerPos = texture(t_worldPos, v_texCoord).rgb;
+	vec4 surface = texelFetch(t_worldPos, pixel, 0);
 	float centerLum = luminance(centerColor);
-	float stdDev = sqrt(max(prefilterVariance(ivec2(gl_FragCoord.xy), centerVariance), 1e-4));
+	vec2 guide = localGuide(pixel, surface, centerNormal, centerLum, centerVariance);
+	vec4 albedo = texelFetch(t_albedo, pixel, 0);
+	vec3 modulation = max(albedo.rgb, vec3(albedo.a));
+	// Tighten the luminance test as the distance between taps increases.
+	float lumScale = u_phiLuminance * inversesqrt(float(u_stepSize));
 
 	// Pixels with a short history have fewer samples. Widen their kernel so that
 	// they average about as many samples as a settled pixel.
 	int stepSize = u_stepSize;
-	if (u_maxRadiusScale > 1.0)
+	if (u_stepSize > 1 && u_maxRadiusScale > 1.0)
 	{
-		float history = max(texture(t_moments, v_texCoord).b, 1.0);
+		float history = max(texelFetch(t_moments, pixel, 0).b, 1.0);
 		float settledAlpha = clamp(u_alpha, 1e-3, 1.0);
 		float pixelAlpha = max(settledAlpha, 1.0 / history);
 		float settledSamples = (2.0 - settledAlpha) / settledAlpha;
@@ -100,15 +113,12 @@ void main()
 	{
 		for (int dx = -2; dx <= 2; ++dx)
 		{
-			vec2 offset = vec2(float(dx), float(dy)) * float(stepSize) / u_resolution;
-			vec2 tapUV = v_texCoord + offset;
+			ivec2 tap = pixel + ivec2(dx, dy) * stepSize;
+			if (any(lessThan(tap, ivec2(0))) || any(greaterThanEqual(tap, ivec2(u_resolution)))) continue;
+			vec4 neighbor = texelFetch(t_worldPos, tap, 0);
+			if (neighbor.w != surface.w) continue;
 
-			if (tapUV.x < 0.0 || tapUV.x > 1.0 || tapUV.y < 0.0 || tapUV.y > 1.0)
-			{
-				continue;
-			}
-
-			vec4 tapNormalSample = texture(t_normal, tapUV);
+			vec4 tapNormalSample = texelFetch(t_normal, tap, 0);
 			float tapHit = tapNormalSample.a;
 			if (tapHit < 0.5)
 			{
@@ -116,8 +126,7 @@ void main()
 			}
 
 			vec3 tapNormal = tapNormalSample.rgb;
-			vec3 tapPos = texture(t_worldPos, tapUV).rgb;
-			vec4 tapIllumVar = texture(t_illumination, tapUV);
+			vec4 tapIllumVar = texelFetch(t_illumination, tap, 0);
 			vec3 tapColor = tapIllumVar.rgb;
 			float tapVariance = tapIllumVar.a;
 
@@ -136,14 +145,25 @@ void main()
 			float dotN = clamp(dot(centerNormal, tapNormal), 0.0, 1.0);
 			float wNormal = pow(dotN, u_phiNormal);
 
-			float planeDist = abs(dot(centerNormal, centerPos - tapPos));
+			float planeDist = abs(dot(centerNormal, surface.xyz - neighbor.xyz));
 			float wDepth = exp(-min(planeDist / max(u_phiDepth, 1e-3), 20.0));
 
-			float lumDenom = max(u_phiLuminance * stdDev, 1e-3);
-			float wLum = exp(-min(abs(centerLum - tapLum) / lumDenom, 20.0));
+			// Compare the difference with the noise at both ends of the tap.
+			float noise = sqrt(guide.y + tapVariance);
+			float lumDenom = max(lumScale * noise, 1e-5);
+			float lumDifference = max(abs(guide.x - tapLum) - 0.5 * noise, 0.0) / lumDenom;
+			float wLum = exp(-lumDifference * lumDifference);
 
 			float wSpatial = kernelWeights[dx + 2] * kernelWeights[dy + 2];
 			float w = wSpatial * wNormal * wDepth * wLum;
+			if (u_demodulateAlbedo != 0)
+			{
+				// Dark texels can amplify specular noise when the tracer divides by albedo.
+				vec4 tapAlbedo = texelFetch(t_albedo, tap, 0);
+				vec3 tapModulation = max(tapAlbedo.rgb, vec3(tapAlbedo.a));
+				vec3 ratio = min(modulation, tapModulation) / max(modulation, tapModulation);
+				w *= min(ratio.r, min(ratio.g, ratio.b));
+			}
 
 			sumColor += tapColor * w;
 			sumVariance += tapVariance * w * w;

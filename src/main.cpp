@@ -782,7 +782,8 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 							{
 								pipeline.resetAccumulation(true);
 							}
-							ImGui::SliderFloat("Temporal Alpha", &pipeline.getConfig().temporalAlpha, 0.05f, 0.5f, "%.2f");
+							ImGui::SliderFloat("Temporal Alpha", &pipeline.getConfig().temporalAlpha,
+								renderer::PathTracerPipeline::Config::minViewerTemporalAlpha, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 							ImGui::SliderInt("History Fix Frames", &pipeline.getConfig().historyFixFrames, 0, 8);
 							ImGui::SliderFloat("Max Radius Scale", &pipeline.getConfig().maxFilterRadiusScale, 1.0f, 8.0f, "%.1f");
 							ImGui::SliderFloat("Normal Sensitivity", &pipeline.getConfig().phiNormal, 4.0f, 128.0f, "%.1f");

@@ -4,7 +4,7 @@ in vec2 v_texCoord;
 out vec4 FragColor;
 
 uniform sampler2D t_filteredIllum; // Filtered illumination (RGB) + variance (A)
-uniform sampler2D t_albedo;        // Albedo texture (RGB)
+uniform sampler2D t_albedo;        // RGB = surface albedo, A = minimum modulation factor
 uniform sampler2D t_rawIllum;      // Raw 1-SPP illumination (RGB)
 uniform sampler2D t_normal;        // Normal texture (RGB)
 uniform sampler3D t_sdfTexture3D;  // Candidate 3D SDF volume
@@ -113,7 +113,7 @@ void main()
 	vec3 filteredIllum = filteredSample.rgb;
 	float variance = filteredSample.a;
 
-	vec3 albedo = texture(t_albedo, v_texCoord).rgb;
+	vec4 albedo = texture(t_albedo, v_texCoord);
 	vec3 rawIllum = texture(t_rawIllum, v_texCoord).rgb;
 	vec4 normalSample = texture(t_normal, v_texCoord);
 
@@ -133,7 +133,7 @@ void main()
 			col = filteredIllum;
 			if (u_demodulateAlbedo == 1)
 			{
-				col *= albedo;
+				col *= max(albedo.rgb, vec3(albedo.a));
 			}
 			col = mix(vec3(0.5), col, u_contrast);
 			col = clamp(col, 0.0, 1.0);
@@ -144,7 +144,7 @@ void main()
 			col = rawIllum;
 			if (u_demodulateAlbedo == 1)
 			{
-				col *= albedo;
+				col *= max(albedo.rgb, vec3(albedo.a));
 			}
 			col = mix(vec3(0.5), col, u_contrast);
 			col = clamp(col, 0.0, 1.0);
@@ -175,7 +175,7 @@ void main()
 		else if (u_debugView == 5)
 		{
 			// Surface albedo
-			vec3 srgbAlbedo = pow(max(albedo, vec3(0.0)), vec3(0.4545));
+			vec3 srgbAlbedo = pow(max(albedo.rgb, vec3(0.0)), vec3(0.4545));
 			float luma = dot(srgbAlbedo, vec3(0.299, 0.587, 0.114));
 			FragColor = vec4(srgbAlbedo, luma);
 			return;

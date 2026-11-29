@@ -120,6 +120,58 @@ void testTemporal()
     quad.draw();
     float fixedValue = readPixel().x;
     require(fixedValue > 1.0f && fixedValue < 2.0f, "The history fix did not average a fresh pixel.");
+    require(std::abs(readPixel(1).r - fixedValue) < 0.001f, "The repaired mean differs from the repaired lighting.");
+
+    // A single sample on a dark surface must not dominate its lighting or variance.
+    shader.setUniform("u_resetHistory", 0);
+    shader.setUniform("u_cameraMoved", 0);
+    fill(inputs[3], glm::vec4(1, 1, 1, 0));
+    fill(inputs[4], glm::vec4(1, 1, 32, 1));
+    const glm::vec4 spike(60, 30, 15, 1);
+    glTextureSubImage2D(inputs[0].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &spike.x);
+    shader.setUniform("u_dynamicMoved", 1);
+    quad.draw();
+    glm::vec3 accepted = (glm::vec3(readPixel()) - glm::vec3(0.85f)) / 0.15f;
+    float acceptedLum = glm::dot(accepted, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+    require(acceptedLum > 1.0f && acceptedLum < 10.0f, "The isolated firefly entered the temporal history.");
+    require(std::abs(accepted.r - 4.0f * accepted.b) < 0.001f, "The firefly limit changed the sample hue.");
+    glm::vec4 stats = readPixel(1);
+    require(stats.b == 32.0f, "A single firefly shortened the history during motion.");
+    require(std::abs(stats.g - (0.85f + 0.15f * acceptedLum * acceptedLum)) < 0.001f,
+        "The rejected energy entered the second moment.");
+
+    // Reuse the previous raw observation to recognize a repeated single-pixel highlight.
+    shader.setUniform("u_dynamicMoved", 0);
+    fill(inputs[4], stats);
+    quad.draw();
+    require(std::abs(readPixel().r - (0.85f + 0.15f * spike.r)) < 0.001f,
+        "The temporal filter clipped a repeated highlight.");
+    fill(inputs[4], glm::vec4(1, 1, 32, 1));
+    fill(inputs[0], spike);
+    quad.draw();
+    require(std::abs(readPixel().r - (0.85f + 0.15f * spike.r)) < 0.001f,
+        "The temporal filter clipped a bright neighborhood.");
+
+    shader.setUniform("u_dynamicMoved", 1);
+    shader.setUniform("u_historyFixFrames", 0.0f);
+    for (float level : {0.1f, 4.0f})
+    {
+        fill(inputs[0], glm::vec4(level));
+        quad.draw();
+        require(std::abs(readPixel().r - level) < 0.4f * std::abs(1.0f - level),
+            "A coherent shadow transition retained too much old lighting.");
+    }
+    shader.setUniform("u_dynamicMoved", 0);
+    shader.setUniform("u_historyFixFrames", 4.0f);
+
+    fill(inputs[0], glm::vec4(1));
+    fill(inputs[2], glm::vec4(0, 0, 0, 2));
+    const glm::vec4 surface(0, 0, 0, 1);
+    glTextureSubImage2D(inputs[2].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &surface.x);
+    glTextureSubImage2D(inputs[0].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &spike.x);
+    shader.setUniform("u_resetHistory", 1);
+    quad.draw();
+    require(readPixel().r == spike.r, "The history repair crossed a material boundary.");
     std::cout << "PASS: temporal accumulation, reset, disocclusion, behind-camera rejection, and history fix\n";
 }
 
@@ -164,6 +216,14 @@ void testVarianceFilter()
     glTexSubImage2D(GL_TEXTURE_2D, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &dark.x);
     quad.draw();
     require(readPixel().x > 0.1f, "The variance prefilter did not admit neighboring illumination.");
+
+    // A coarse pass must preserve parallel surfaces with different material IDs.
+    shader.setUniform("u_stepSize", 16);
+    fill(position, glm::vec4(0, 0, 0, 2));
+    const glm::vec4 surface(0, 0, 0, 1);
+    glTextureSubImage2D(position.id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &surface.x);
+    quad.draw();
+    require(readPixel() == dark, "A coarse spatial pass mixed different materials.");
     std::cout << "PASS: variance prefilter and constant-signal preservation\n";
 }
 
@@ -246,6 +306,20 @@ void testMovingDynamicMeshShadow()
             ++blended;
     }
     require(blended > first.size() / 10, "The dynamic mesh's motion discarded history on the static architecture.");
+    // Dark texels must retain their radiance when the denoiser divides by its albedo floor.
+    pipeline.restartSampling(17);
+    pipeline.render(camera, 0.0, scene);
+    const auto remodulated = pipeline.readLighting(Stage::Raw);
+    pipeline.getConfig().demodulateAlbedo = false;
+    pipeline.restartSampling(17);
+    pipeline.render(camera, 0.0, scene);
+    const auto radiance = pipeline.readLighting(Stage::Raw);
+    for (size_t i = 0; i < radiance.size(); ++i)
+        for (int c = 0; c < 3; ++c)
+            require(std::abs(remodulated[i][c] - radiance[i][c]) < 0.002f * radiance[i][c] + 1e-5f,
+                "Albedo demodulation changed the raw radiance.");
+    pipeline.getConfig().demodulateAlbedo = true;
+    pipeline.restartSampling(0);
     pipeline.restartDynamicExperiment();
     pipeline.render(camera, 0.0, scene);
     camera.position = glm::vec3(6.0f, 2.0f, 0.0f);

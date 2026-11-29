@@ -776,7 +776,7 @@ struct HitData
 	vec3 normal;
 	vec3 worldPos;
 	float linearDepth;
-	bool dynamicSurface;
+	float surfaceId; // Static materials use positive IDs. Moving materials use negative IDs.
 	bool hit;
 };
 
@@ -825,7 +825,7 @@ HitData render(in vec2 uv, inout uint state)
 	vec3 fogColor = getFogColor(rd);
 
 	HitData hit;
-	hit.dynamicSurface = false;
+	hit.surfaceId = 0.0;
 
 	if (meshInFront)
 	{
@@ -836,7 +836,8 @@ HitData render(in vec2 uv, inout uint state)
 		vec3 meshNormal = length(rawNorm) > 0.001 ? normalize(rawNorm) : vec3(0.0, 1.0, 0.0);
 
 		int materialId = texelFetch(t_gbufferMaterial, pixelCoord, 0).r;
-		hit.dynamicSurface = u_hasDynamicField != 0 && materialId == 15;
+		hit.surfaceId = float(materialId + 1);
+		if (u_hasDynamicField != 0 && materialId == 15) hit.surfaceId = -hit.surfaceId;
 		vec2 params = vec2(texelFetch(t_gbufferAlbedo, pixelCoord, 0).a, normalSample.a);
 		if (params.x < 0.0) meshAlbedo *= getMaterial(meshWorldPos, materialId);
 		sampleStaticVolume = true;
@@ -865,7 +866,6 @@ HitData render(in vec2 uv, inout uint state)
 		vec3 baseColor, norm;
 		if (dynamicPrimary)
 		{
-			hit.dynamicSurface = true;
 			materialId = 15;
 			baseColor = getMaterial(p, materialId);
 			norm = dynamicFieldNormal(t_dynamicCapture, p, rd);
@@ -895,6 +895,7 @@ HitData render(in vec2 uv, inout uint state)
 
 		hit.color = col;
 		hit.albedo = baseColor;
+		hit.surfaceId = (dynamicPrimary ? -1.0 : 1.0) * float(materialId + 1);
 		hit.normal = norm;
 		hit.worldPos = p;
 		hit.linearDepth = minDepth;
@@ -969,21 +970,22 @@ void main()
 
 		out_illumination = vec4(col, hit.linearDepth);
 		out_normal = vec4(hit.normal, hit.hit ? 1.0 : 0.0);
-		out_worldPos = vec4(hit.worldPos, hit.dynamicSurface ? 2.0 : 1.0);
-		out_albedo = vec4(hit.albedo, 1.0);
+		out_worldPos = vec4(hit.worldPos, hit.surfaceId);
+		out_albedo = vec4(hit.albedo, 0.0);
 		return;
 	}
 
 	// Real-time SVGF mode: Demodulate illumination from albedo
 	vec3 illumination = col;
+	const float albedoFloor = 0.05;
 	if (u_demodulateAlbedo == 1 && hit.hit)
 	{
-		vec3 safeAlbedo = max(hit.albedo, vec3(0.05));
+		vec3 safeAlbedo = max(hit.albedo, vec3(albedoFloor));
 		illumination = col / safeAlbedo;
 	}
 
 	out_illumination = vec4(illumination, hit.linearDepth);
 	out_normal = vec4(hit.normal, hit.hit ? 1.0 : 0.0);
-	out_worldPos = vec4(hit.worldPos, hit.dynamicSurface ? 2.0 : 1.0);
-	out_albedo = vec4(hit.albedo, 1.0);
+	out_worldPos = vec4(hit.worldPos, hit.surfaceId);
+	out_albedo = vec4(hit.albedo, albedoFloor);
 }

@@ -47,7 +47,8 @@ namespace renderer
 			// SVGF Denoising Parameters
 			bool enableDenoising = true;
 			int atrousIterations = 2;
-			float temporalAlpha = 0.15f;
+			static constexpr float minViewerTemporalAlpha = 0.15f;
+			float temporalAlpha = minViewerTemporalAlpha;
 			int maxHistoryFrames = 32;
 			float phiNormal = 32.0f;
 			float phiDepth = 0.1f;
@@ -248,7 +249,6 @@ namespace renderer
 		Texture m_temporalWorldPos[2];
 		Framebuffer m_temporalFbo[2];
 		int m_temporalIdx = 0;
-		Texture m_filteredHistory;
 		bool m_historyValid = false;
 
 		// SVGF Multi-Scale A-Trous Wavelet filter ping-pong resources

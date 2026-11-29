@@ -154,7 +154,6 @@ namespace renderer
 		m_temporalWorldPos[0].dispose();
 		m_temporalWorldPos[1].dispose();
 
-		m_filteredHistory.dispose();
 		m_atrousPingTexture.dispose();
 		m_atrousPongTexture.dispose();
 
@@ -203,7 +202,8 @@ namespace renderer
 		for (int i = 0; i < 2; ++i)
 		{
 			m_temporalIllum[i] = Texture(width, height, Texture::TextureType::LinearData);
-			m_temporalMoments[i] = Texture(width, height, Texture::TextureType::LinearData);
+			// Keep enough precision to subtract squared means on bright surfaces.
+			m_temporalMoments[i] = Texture(width, height, Texture::TextureType::AccumulationData);
 			m_temporalNormal[i] = Texture(width, height, Texture::TextureType::LinearData);
 			m_temporalWorldPos[i] = Texture(width, height, Texture::TextureType::LinearData);
 
@@ -214,7 +214,6 @@ namespace renderer
 			m_temporalFbo[i].attachColorTexture(m_temporalWorldPos[i], 3);
 		}
 
-		m_filteredHistory = Texture(width, height, Texture::TextureType::LinearData);
 		m_historyValid = false;
 
 		// 4. A-Trous Wavelet filter ping-pong buffers
@@ -372,7 +371,8 @@ namespace renderer
 				static_cast<GLsizei>(albedo.size() * sizeof(glm::vec4)), albedo.data());
 			// Match the resolve pass, including its treatment of dark albedos.
 			for (size_t i = 0; i < pixels.size(); ++i)
-				for (int channel = 0; channel < 3; ++channel) pixels[i][channel] *= albedo[i][channel];
+				for (int channel = 0; channel < 3; ++channel)
+					pixels[i][channel] *= std::max(albedo[i][channel], albedo[i].a);
 		}
 		return pixels;
 	}
@@ -1130,7 +1130,7 @@ namespace renderer
 
 			// Previous history inputs
 			m_temporalShader.setUniform("t_prevIllum", 4);
-			m_filteredHistory.bind(4);
+			m_temporalIllum[prevTempIdx].bind(4);
 
 			m_temporalShader.setUniform("t_prevMoments", 5);
 			m_temporalMoments[prevTempIdx].bind(5);
@@ -1189,6 +1189,9 @@ namespace renderer
 
 				m_atrousShader.setUniform("t_moments", 3);
 				m_temporalMoments[m_temporalIdx].bind(3);
+				m_atrousShader.setUniform("t_albedo", 4);
+				m_primaryAlbedo.bind(4);
+				m_atrousShader.setUniform("u_demodulateAlbedo", demodulateAlbedo ? 1 : 0);
 				m_atrousShader.setUniform("u_alpha", m_config.temporalAlpha);
 				m_atrousShader.setUniform("u_maxRadiusScale", m_config.maxFilterRadiusScale);
 
@@ -1205,10 +1208,6 @@ namespace renderer
 					finalFilteredTexture = &m_atrousPongTexture;
 				}
 			}
-			// Keep the unfiltered temporal result as history. Spatial blur must not feed back.
-			glCopyImageSubData(m_temporalIllum[m_temporalIdx].id, GL_TEXTURE_2D, 0, 0, 0, 0,
-				m_filteredHistory.id, GL_TEXTURE_2D, 0, 0, 0, 0,
-				m_config.renderWidth, m_config.renderHeight, 1);
 			m_historyValid = true;
 		}
 		else
