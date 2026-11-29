@@ -23,7 +23,9 @@
 Se estudia la generación en GPU de campos de distancia con signo (\textit{Signed Distance Fields}, SDF) volumétricos a partir de mallas poligonales. Estos campos permiten realizar consultas para el trazado de rayos por software. Su coste de generación crece con la resolución del volumen y la complejidad de la malla.\par\vspace{1mm}
 Se ha implementado un método de referencia que calcula la distancia mínima entre cada centro de vóxel y los triángulos de la malla y determina el signo mediante ángulos sólidos. También se ha implementado un método aproximado basado en \textit{Jump Flooding} (JFA) en tres dimensiones, con tres modalidades de captura de superficie: voxelización superficial con estimación del signo en seis direcciones, captura ortográfica desde seis vistas y captura desde el G-Buffer de cámara con acumulación temporal de semillas para objetos rígidos.\par\vspace{1mm}
 Los campos se integran en un visor interactivo con \textit{path tracing}, filtrado espaciotemporal SVGF e inspección de cortes 2D. En Crytek Sponza se utiliza un volumen local para estudiar las sombras de un objeto móvil a partir de observaciones parciales.\par\vspace{1mm}
-La evaluación compara el tiempo de generación, la memoria de vídeo y el error de distancia respecto a la referencia. En las pruebas preliminares sobre Suzanne a $128^3$ vóxeles, el error absoluto medio fue de $0{,}25\ \text{mm}$ con voxelización superficial y de $1{,}75\ \text{mm}$ con captura ortográfica.
+La evaluación compara el tiempo de generación, la memoria de vídeo y el error de distancia respecto a la referencia. En las pruebas preliminares sobre Suzanne a $128^3$ vóxeles, el error absoluto medio fue de $0{,}25\ \text{mm}$ con voxelización superficial y de $1{,}75\ \text{mm}$ con captura ortográfica.\par\vspace{1mm}
+\href{https://github.com/damacaa/mesh-to-sdf-gpu/releases/tag/pec-3}{Descarga del ejecutable (versión alfa)}\quad
+\href{https://youtu.be/yDKmrpNbd4w}{Vídeo de demostración de la PEC 3}
 }
 
 % Abstract en inglés (cumple ASD-STE100)
