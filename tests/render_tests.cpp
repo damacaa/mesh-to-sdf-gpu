@@ -518,6 +518,35 @@ void testPipeline()
     const auto cachedFrame = pipeline.getFrameGpuTimings();
     require(cachedFrame && cachedFrame->sdfBuildMs == 0.0f && cachedFrame->renderMs > 0.0f,
         "A cached SDF must have zero build time.");
+    require(!cachedFrame->hasDynamicBreakdown, "A static scene reported a dynamic SDF stage breakdown.");
+
+    {
+        auto dynScene = scenes.back();
+        dynScene.enableSdf3DTexture = false;
+        dynScene.sdfModelPath.clear();
+        pipeline.setScene(dynScene, static_cast<int>(scenes.size()) - 1);
+        renderer::Camera dynCam(dynScene.cameraPosition);
+        dynCam.yaw = 0.0f;
+        dynCam.pitch = -3.0f;
+        dynCam.updateVectors();
+        dynCam.updateMatrix(width, height);
+        capture(pipeline, dynCam, dynScene, 0.0);
+        glFinish();
+        capture(pipeline, dynCam, dynScene, 0.016);
+        const auto dynFrame = pipeline.getFrameGpuTimings();
+        require(dynFrame && dynFrame->hasDynamicBreakdown, "A dynamic frame did not report per-stage SDF timings.");
+        require(dynFrame->dynamicClearMs >= 0.0f
+            && dynFrame->dynamicSplatMs >= 0.0f
+            && dynFrame->dynamicResolveMs >= 0.0f
+            && dynFrame->dynamicSeedMs > 0.0f
+            && dynFrame->dynamicFloodMs > 0.0f
+            && dynFrame->dynamicFinalizeMs > 0.0f,
+            "Dynamic SDF stage timings must be positive.");
+        const float stageSum = dynFrame->dynamicSeedMs + dynFrame->dynamicFloodMs + dynFrame->dynamicFinalizeMs;
+        require(stageSum <= dynFrame->sdfBuildMs + 0.05f,
+            "Dynamic SDF stage timings exceeded the total dynamic build time.");
+        pipeline.setScene(scene, 0);
+    }
     std::cout << "PASS: GPU frame timings for SDF builds and cached frames\n";
 
     pipeline.getConfig().debugView = 4;

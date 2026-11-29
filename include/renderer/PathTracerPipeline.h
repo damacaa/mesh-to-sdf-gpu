@@ -121,6 +121,13 @@ namespace renderer
 		struct FrameGpuTimings
 		{
 			float sdfBuildMs = 0.0f;
+			float dynamicClearMs = 0.0f;
+			float dynamicSplatMs = 0.0f;
+			float dynamicResolveMs = 0.0f;
+			float dynamicSeedMs = 0.0f;
+			float dynamicFloodMs = 0.0f;
+			float dynamicFinalizeMs = 0.0f;
+			bool hasDynamicBreakdown = false;
 			float renderMs = 0.0f;
 			float pathTraceMs = 0.0f;
 		};
@@ -152,7 +159,7 @@ namespace renderer
 		void drawDynamicObject(const Camera& camera, double time);
 		void updateDynamicPose(double time);
 		void buildDynamicReference();
-		void buildDynamicField();
+		void buildDynamicField(const AsyncStageTimestamps* stageTimestamps = nullptr);
 		Shader m_boxShader;
 		SdfGenerator m_dynamicSdfGenerator;
 		Texture3D m_dynamicDistance;
@@ -207,11 +214,27 @@ namespace renderer
 
 		struct FrameGpuQueries
 		{
-			enum Timestamp { RenderStart, DynamicFieldStart, DynamicFieldEnd, TraceStart, TraceEnd, RenderEnd, Count };
+			enum Timestamp
+			{
+				RenderStart,
+				DynamicFieldStart,
+				DynamicCaptureStart,
+				DynamicClearEnd,
+				DynamicSplatEnd,
+				DynamicSeedEnd,
+				DynamicFloodEnd,
+				DynamicFinalizeEnd,
+				DynamicFieldEnd,
+				TraceStart,
+				TraceEnd,
+				RenderEnd,
+				Count
+			};
 			std::array<GLuint, Count> timestamps{};
 			float sdfBuildMs = 0.0f;
 			bool traced = false;
 			bool builtDynamicField = false;
+			bool capturedDynamicStages = false;
 		};
 		std::array<FrameGpuQueries, 8> m_gpuQueries{};
 		size_t m_nextGpuTimingResult = 0;

@@ -629,6 +629,16 @@ namespace renderer
 				result.sdfBuildMs += dynamicFieldMs;
 				result.renderMs -= dynamicFieldMs;
 			}
+			if (queries.capturedDynamicStages)
+			{
+				result.hasDynamicBreakdown = true;
+				result.dynamicClearMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicClearEnd);
+				result.dynamicSplatMs = elapsedMs(FrameGpuQueries::DynamicClearEnd, FrameGpuQueries::DynamicSplatEnd);
+				result.dynamicResolveMs = elapsedMs(FrameGpuQueries::DynamicSplatEnd, FrameGpuQueries::DynamicSeedEnd);
+				result.dynamicSeedMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicSeedEnd);
+				result.dynamicFloodMs = elapsedMs(FrameGpuQueries::DynamicSeedEnd, FrameGpuQueries::DynamicFloodEnd);
+				result.dynamicFinalizeMs = elapsedMs(FrameGpuQueries::DynamicFloodEnd, FrameGpuQueries::DynamicFinalizeEnd);
+			}
 			if (queries.traced)
 			{
 				result.pathTraceMs = elapsedMs(FrameGpuQueries::TraceStart, FrameGpuQueries::TraceEnd);
@@ -651,6 +661,7 @@ namespace renderer
 		queries.sdfBuildMs = sdfBuildMs;
 		queries.traced = false;
 		queries.builtDynamicField = false;
+		queries.capturedDynamicStages = false;
 		glQueryCounter(queries.timestamps[FrameGpuQueries::RenderStart], GL_TIMESTAMP);
 		++m_pendingGpuTimings;
 		return &queries;
@@ -771,7 +782,7 @@ namespace renderer
 		glBindVertexArray(0);
 	}
 
-	void PathTracerPipeline::buildDynamicField()
+	void PathTracerPipeline::buildDynamicField(const AsyncStageTimestamps* stageTimestamps)
 	{
 		if (!m_dynamicDistance.id)
 			m_dynamicSdfGenerator.init(m_shadersRoot);
@@ -787,7 +798,7 @@ namespace renderer
 		params.resetAccumulatedSeeds = m_clearDynamicSeeds;
 		const CameraSurfaceCapture capture{m_gbufferWorldPos, m_gbufferNormal, m_depthTexture,
 			m_gbufferMaterial, 15, m_dynamicCenter, glm::transpose(m_dynamicRotation)};
-		m_dynamicSdfGenerator.generateFromCapture(capture, params, m_dynamicDistance);
+		m_dynamicSdfGenerator.generateFromCapture(capture, params, m_dynamicDistance, stageTimestamps);
 		m_clearDynamicSeeds = false;
 	}
 
@@ -917,7 +928,26 @@ namespace renderer
 					queries->builtDynamicField = true;
 					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldStart], GL_TIMESTAMP);
 				}
-				if (updateCapture) buildDynamicField();
+				if (updateCapture)
+				{
+					if (queries)
+					{
+						queries->capturedDynamicStages = true;
+						const AsyncStageTimestamps stageTimestamps{
+							queries->timestamps[FrameGpuQueries::DynamicCaptureStart],
+							queries->timestamps[FrameGpuQueries::DynamicClearEnd],
+							queries->timestamps[FrameGpuQueries::DynamicSplatEnd],
+							queries->timestamps[FrameGpuQueries::DynamicSeedEnd],
+							queries->timestamps[FrameGpuQueries::DynamicFloodEnd],
+							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd]
+						};
+						buildDynamicField(&stageTimestamps);
+					}
+					else
+					{
+						buildDynamicField();
+					}
+				}
 				if (useReference) buildDynamicReference();
 				if (queries)
 					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldEnd], GL_TIMESTAMP);

@@ -78,6 +78,16 @@ namespace renderer
 		glm::mat3 invRotation = glm::mat3(1.0f);
 	};
 
+	struct AsyncStageTimestamps
+	{
+		GLuint start = 0;
+		GLuint clearEnd = 0;
+		GLuint splatEnd = 0;
+		GLuint seedEnd = 0;
+		GLuint floodEnd = 0;
+		GLuint finalizeEnd = 0;
+	};
+
 	class SdfGenerator
 	{
 	public:
@@ -96,7 +106,11 @@ namespace renderer
 
 		// Generates a 3D SDF texture from a triangle model and returns GPU metrics.
 		SdfStats generate(const Model& model, const SdfGenerationParams& params, Texture3D& outputTexture);
-		void generateFromCapture(const CameraSurfaceCapture& capture, SdfGenerationParams params, Texture3D& distance);
+		void generateFromCapture(
+			const CameraSurfaceCapture& capture,
+			SdfGenerationParams params,
+			Texture3D& distance,
+			const AsyncStageTimestamps* stageTimestamps = nullptr);
 
 		// Compares a candidate 3D SDF volume against a reference volume voxel by voxel.
 		void computeErrorMetrics(const Texture3D& candidateTex, const Texture3D& referenceTex, SdfStats& stats) const;
@@ -105,8 +119,12 @@ namespace renderer
 		void clearPersistentSeeds();
 
 	private:
-		SdfStats generateImpl(const Model* model, const CameraSurfaceCapture* capture,
-			const SdfGenerationParams& params, Texture3D& distance);
+		SdfStats generateImpl(
+			const Model* model,
+			const CameraSurfaceCapture* capture,
+			const SdfGenerationParams& params,
+			Texture3D& distance,
+			const AsyncStageTimestamps* stageTimestamps = nullptr);
 		ComputeShader m_exactBaselineShaderR32F;
 		ComputeShader m_exactBaselineShaderR16F;
 		ComputeShader m_jfaClearShader;

@@ -368,6 +368,16 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 			if (const auto& timing = pipeline.getFrameGpuTimings())
 			{
 				ImGui::Text("GPU frame (ms)  SDF build %.2f  |  Render %.2f", timing->sdfBuildMs, timing->renderMs);
+				if (timing->hasDynamicBreakdown)
+				{
+					ImGui::Text("Dynamic SDF (ms)  Seed %.2f  |  Flood %.2f  |  Fin %.2f",
+						timing->dynamicSeedMs, timing->dynamicFloodMs, timing->dynamicFinalizeMs);
+					if (ImGui::IsItemHovered())
+					{
+						ImGui::SetTooltip("Seed stages (ms)  Clear %.3f  |  G-Buffer splat %.3f  |  Resolve %.3f",
+							timing->dynamicClearMs, timing->dynamicSplatMs, timing->dynamicResolveMs);
+					}
+				}
 				ImGui::Text("Tracing pass %.2f ms within render", timing->pathTraceMs);
 				ImGui::TextDisabled("Last SDF build %.2f ms", pipeline.getLastSdfStats().totalGpuMs);
 			}

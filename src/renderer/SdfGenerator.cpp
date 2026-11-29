@@ -478,17 +478,25 @@ namespace renderer
 
 	SdfStats SdfGenerator::generate(const Model& model, const SdfGenerationParams& params, Texture3D& outputTexture)
 	{
-		return generateImpl(&model, nullptr, params, outputTexture);
+		return generateImpl(&model, nullptr, params, outputTexture, nullptr);
 	}
 
-	void SdfGenerator::generateFromCapture(const CameraSurfaceCapture& capture, SdfGenerationParams params, Texture3D& distance)
+	void SdfGenerator::generateFromCapture(
+		const CameraSurfaceCapture& capture,
+		SdfGenerationParams params,
+		Texture3D& distance,
+		const AsyncStageTimestamps* stageTimestamps)
 	{
 		params.method = SdfMethod::JfaCameraGBuffer;
-		generateImpl(nullptr, &capture, params, distance);
+		generateImpl(nullptr, &capture, params, distance, stageTimestamps);
 	}
 
-	SdfStats SdfGenerator::generateImpl(const Model* model, const CameraSurfaceCapture* capture,
-		const SdfGenerationParams& params, Texture3D& outputTexture)
+	SdfStats SdfGenerator::generateImpl(
+		const Model* model,
+		const CameraSurfaceCapture* capture,
+		const SdfGenerationParams& params,
+		Texture3D& outputTexture,
+		const AsyncStageTimestamps* stageTimestamps)
 	{
 		SdfStats stats{};
 		const int res = std::max(8, params.resolution);
@@ -624,7 +632,18 @@ namespace renderer
 
 		// 1. Seed initialization pass
 		// The frame timer already covers the live capture. Avoid a synchronous query for each pass.
-		GLuint timeQuery = capture ? 0 : m_timeQuery;
+		GLuint timeQuery = (capture || stageTimestamps) ? 0 : m_timeQuery;
+		auto markTimestamp = [](GLuint queryId) {
+			if (queryId != 0)
+			{
+				glQueryCounter(queryId, GL_TIMESTAMP);
+			}
+		};
+
+		if (stageTimestamps)
+		{
+			markTimestamp(stageTimestamps->start);
+		}
 		stats.seedGpuMs = measureGpuPass(timeQuery, [&]() {
 			if (params.method == SdfMethod::JfaGBufferSplat && triCount > 0u)
 			{
@@ -645,6 +664,10 @@ namespace renderer
 			m_jfaClearShader.setUniform("u_clearPersistent", clearPersistent ? 1 : 0);
 			m_jfaClearShader.dispatch(groups4, groups4, groups4);
 			m_jfaClearShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+			if (stageTimestamps)
+			{
+				markTimestamp(stageTimestamps->clearEnd);
+			}
 
 			if (params.method == SdfMethod::JfaVoxelShell)
 			{
@@ -659,6 +682,10 @@ namespace renderer
 					m_jfaSeedVoxelizeShader.setUniform("u_triangleCount", triCount);
 					m_jfaSeedVoxelizeShader.dispatch(divUp(static_cast<int>(triCount), 64), 1, 1);
 					m_jfaSeedVoxelizeShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+				}
+				if (stageTimestamps)
+				{
+					markTimestamp(stageTimestamps->splatEnd);
 				}
 
 				m_seedPosTex[0].bindImage(0, GL_WRITE_ONLY);
@@ -701,6 +728,10 @@ namespace renderer
 					m_jfaSeedGBufferShader.dispatch(divUp(gbufW, 8), divUp(gbufH, 8), 1);
 					m_jfaSeedGBufferShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 				}
+				if (stageTimestamps)
+				{
+					markTimestamp(stageTimestamps->splatEnd);
+				}
 
 				m_seedPosTex[0].bindImage(0, GL_WRITE_ONLY);
 				m_seedNormTex[0].bindImage(1, GL_WRITE_ONLY);
@@ -726,6 +757,10 @@ namespace renderer
 				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 			}
 		});
+		if (stageTimestamps)
+		{
+			markTimestamp(stageTimestamps->seedEnd);
+		}
 
 		if (useAccumulation)
 		{
@@ -760,6 +795,10 @@ namespace renderer
 				readIdx = writeIdx;
 			}
 		});
+		if (stageTimestamps)
+		{
+			markTimestamp(stageTimestamps->floodEnd);
+		}
 
 		// 3. Final distance and sign pass
 		const bool useWindingVotes = (params.method == SdfMethod::JfaVoxelShell
@@ -819,6 +858,10 @@ namespace renderer
 			finalizeShader.dispatch(groups4, groups4, groups4);
 			finalizeShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
 		});
+		if (stageTimestamps)
+		{
+			markTimestamp(stageTimestamps->finalizeEnd);
+		}
 
 		stats.totalGpuMs = stats.seedGpuMs + stats.floodGpuMs + stats.finalizeGpuMs;
 		return stats;
