@@ -47,8 +47,8 @@ namespace renderer
 			// SVGF Denoising Parameters
 			bool enableDenoising = true;
 			int atrousIterations = 2;
-			static constexpr float minViewerTemporalAlpha = 0.15f;
-			float temporalAlpha = minViewerTemporalAlpha;
+			static constexpr float minViewerTemporalAlpha = 0.05f;
+			float temporalAlpha = 0.15f;
 			int maxHistoryFrames = 32;
 			float phiNormal = 32.0f;
 			float phiDepth = 0.1f;

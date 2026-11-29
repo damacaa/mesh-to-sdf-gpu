@@ -778,10 +778,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 								"Surface Albedo"
 							};
 							ImGui::Combo("View Mode", &pipeline.getConfig().debugView, debugViewNames, IM_ARRAYSIZE(debugViewNames));
-							if (ImGui::SliderInt("\xC3\x80-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5))
-							{
-								pipeline.resetAccumulation(true);
-							}
+							ImGui::SliderInt("\xC3\x80-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5, "%d", ImGuiSliderFlags_AlwaysClamp);
 							ImGui::SliderFloat("Temporal Alpha", &pipeline.getConfig().temporalAlpha,
 								renderer::PathTracerPipeline::Config::minViewerTemporalAlpha, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 							ImGui::SliderInt("History Fix Frames", &pipeline.getConfig().historyFixFrames, 0, 8);
