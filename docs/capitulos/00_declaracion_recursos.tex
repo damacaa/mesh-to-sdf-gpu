@@ -7,7 +7,7 @@ Para el desarrollo de la aplicación y de los procesos de renderizado y cálculo
 
 \begin{itemize}
   \item \textbf{SDL3:} creación de ventanas, gestión del contexto gráfico OpenGL y tratamiento de eventos de entrada.
-  \item \textbf{GLAD:} carga dinámica de punteros a funciones del perfil Core de OpenGL 4.6.
+  \item \textbf{GLAD:} carga dinámica de punteros a funciones del Core Profile de OpenGL 4.6.
   \item \textbf{GLM:} operaciones de álgebra lineal, matrices y transformaciones espaciales.
   \item \textbf{nlohmann/json:} deserialización de mallas y escenas tridimensionales en formatos glTF 2.0 y GLB en el cargador geométrico propio.
   \item \textbf{Dear ImGui:} interfaz gráfica de usuario para modificar parámetros en tiempo real, seleccionar modos de visualización y consultar métricas.
@@ -28,7 +28,7 @@ En este proyecto se ha reutilizado como base un prototipo propio de \textit{path
 
 Este desarrollo previo ha servido como punto de partida del visor interactivo y su adaptación ha permitido disponer de un entorno de pruebas validado para inspeccionar los campos volumétricos generados a partir de mallas.
 
-La arquitectura de texturas tridimensionales en GPU, la generación de SDF a partir de mallas poligonales, la implementación de las alternativas basadas en JFA en tres dimensiones (tanto por voxelización de corteza y barrido axial de signo como por captura G-Buffer ortográfica y de cámara), el inspector de cortes ortogonales 2D, el \textit{pipeline} de reducción de ruido espacio-temporal SVGF y la evaluación comparativa se han desarrollado específicamente durante el presente TFM, distinguiéndose de las funcionalidades procedentes del prototipo anterior.
+La arquitectura de texturas tridimensionales en GPU, la generación de SDF a partir de mallas poligonales, la implementación de las alternativas basadas en JFA en tres dimensiones (tanto por voxelización de capa superficial y barrido axial de signo como por captura G-Buffer ortográfica y de cámara), el inspector de cortes ortogonales 2D, el \textit{pipeline} de reducción de ruido espacio-temporal SVGF y la evaluación comparativa se han desarrollado específicamente durante el presente TFM, distinguiéndose de las funcionalidades procedentes del prototipo anterior.
 
 \subsection*{Uso de herramientas de inteligencia artificial}
 
