@@ -7,6 +7,7 @@ This repository contains the source code and academic documentation for the Mast
 - **Profesor/a Responsable de la Asignatura (PRA)**: Joan Arnedo Moreno
 - **Program**: Máster Universitario en Diseño y Programación de Videojuegos (UOC)
 - **PEC 2 Demo Video**: [https://youtu.be/ffXoGX69jPI](https://youtu.be/ffXoGX69jPI)
+- **PEC 3 Demo Video**: [https://youtu.be/yDKmrpNbd4w](https://youtu.be/yDKmrpNbd4w)
 
 ## Project Overview
 
