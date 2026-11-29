@@ -1,4 +1,414 @@
 \clearpage
 \section{Diseño}
+\label{sec:diseno}
 
-\textit{(Este capítulo se desarrollará en la PEC 3)}
+\subsection{Requisitos del sistema y especificación técnica}
+
+La Tabla~\ref{tab:requisitos_sistema} relaciona las funciones del prototipo y las condiciones de funcionamiento con los objetivos del capítulo~\ref{sec:introduccion} y el protocolo del capítulo~\ref{sec:materiales_metodos}.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Especificación de requisitos funcionales y no funcionales del sistema.}
+  \label{tab:requisitos_sistema}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}c|>{\bfseries\raggedright\arraybackslash}p{31mm}|c|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} ID & Categoría & Objetivo & Descripción del requisito \\ \hline
+    RF1 & Importación y preprocesamiento geométrico & OE3, OE4 & Cargar mallas poligonales en formatos glTF 2.0 y GLB, colapsar su jerarquía de transformaciones, fusionar vértices coincidentes, calcular pseudonormales ponderadas por ángulo y empaquetar las primitivas en un \textit{buffer} SSBO (\texttt{std430}). \\ \hline
+    RF2 & Generación exacta de referencia en GPU & OE3 & Calcular en GPU la distancia euclídea mínima punto-triángulo sobre los $V^3$ vóxeles utilizando memoria compartida por bloque y determinación del signo mediante ángulos sólidos (\textit{Generalized Winding Numbers}). \\ \hline
+    RF3 & Generación acelerada mediante JFA 3D & OE4 & Generar volúmenes SDF mediante propagación JFA 3D ($\mathcal{O}(V^3 \log_2 V)$) con tres variantes de salto ($\text{JFA}$, $\text{JFA}+1$ y $1+\text{JFA}$) y tres modalidades de captura de semillas: voxelización de capa superficial, atlas G-Buffer ortográfico de 6 vistas y G-Buffer de cámara. \\ \hline
+    RF4 & Signo y superficies abiertas & OE3, OE4 & Determinar el signo mediante ángulos sólidos en el método de referencia. En la voxelización superficial, estimarlo con votos en seis direcciones y con la normal local. Admitir distancias sin signo y superficies de doble cara. \\ \hline
+    RF5 & Trazado volumétrico y objetos dinámicos & OE2 & Integrar el muestreo trilineal de volúmenes SDF estáticos y dinámicos en el \textit{path tracer} a 1 SPP con detección de cruce de signo por bisección, acumulación de semillas en coordenadas locales del objeto móvil y reproyección temporal en SVGF. \\ \hline
+    RF6 & Inspección por cortes 2D y métricas GPU & OE5, OE6 & Incorporar un inspector interactivo de cortes ortogonales 2D (isolíneas de distancia/signo y mapa de calor de error absoluto $|f_{\text{JFA}} - f_{\text{ref}}|$) junto con mediciones de tiempos GPU por etapa, VRAM y error (MAE, RMSE, $E_{\max}$ y coincidencia de signo). \\ \hline
+    RNF1 & Independencia de hardware propietario & OE1--OE6 & Ejecutar íntegramente sobre el Core Profile de OpenGL 4.6 y \textit{compute shaders} estándar sin depender de núcleos dedicados de trazado de rayos por hardware. \\ \hline
+    RNF2 & Precisión y memoria configurables & OE3, OE4, OE6 & Admitir texturas de 32 y 16 bits. Permitir resoluciones de $32^3$ a $256^3$ vóxeles para el volumen estático y de $24^3$ a $128^3$ para el dinámico. \\ \hline
+    RNF3 & Desacoplamiento de tiempos de medición & OE5, OE6 & Separar mediante consultas asíncronas en hardware (\texttt{GL\_TIMESTAMP} y \texttt{GL\_TIME\_ELAPSED}) el coste de construcción del SDF respecto al tiempo de renderizado y \textit{path tracing}. \\ \hline
+    RNF4 & Verificabilidad y pruebas de regresión & OE1--OE6 & Disponer de una batería automatizada de pruebas en GPU (\texttt{render\_tests}) que verifique sin intervención manual la exactitud del campo, la ausencia de \texttt{NaN}/\texttt{Inf}, la convergencia temporal y las sombras dinámicas. \\ \hline
+  \end{tabularx}
+\end{table}
+
+\subsection{Arquitectura global del software e inventario de recursos}
+
+En la Figura~\ref{fig:arquitectura_componentes} se distinguen cuatro módulos: la aplicación y su interfaz, el importador de mallas, el generador de SDF y el visor. El importador empaqueta los triángulos en un SSBO con disposición \texttt{std430}. El generador recibe esos triángulos o una captura del G-Buffer, según el método seleccionado, y produce texturas de distancia. El visor utiliza las texturas para el trazado de rayos y presenta la imagen filtrada o los cortes del volumen.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    node distance=6mm and 6mm,
+    font=\footnotesize\sffamily,
+    box/.style={draw=black, line width=0.6pt, rounded corners=2pt, align=center, inner sep=4pt},
+    appbox/.style={box, fill=uocblue!10, text width=140mm, line width=0.8pt},
+    modbox/.style={box, fill=white, text width=66mm, line width=0.8pt},
+    gpubox/.style={box, fill=uoccyan!18, text width=42mm},
+    resbox/.style={box, fill=tablegray, text width=66mm},
+    arr/.style={->, >=Latex, line width=0.75pt}
+  ]
+    % Top Application Layer
+    \node[appbox] (app) {\textbf{Application and Dear ImGui controls}\\Scene selection, parameter controls, and GPU timings};
+
+    % Middle CPU Modules
+    \node[modbox, anchor=north west] (model) at ([yshift=-6mm]app.south west) {\textbf{Mesh import (\texttt{renderer::Model})}\\glTF 2.0 and GLB, node transforms,\\vertex welding, and pseudonormals};
+    \node[modbox, anchor=north east] (gen) at ([yshift=-6mm]app.south east) {\textbf{SDF generation (\texttt{SdfGenerator})}\\Direct reference, 3D JFA,\\sign voting, and error metrics};
+
+    % GPU Compute Resources
+    \node[resbox, below=6mm of model] (ssbo) {\textbf{Geometry on the GPU}\\Triangle SSBO (\texttt{std430})\\Orthographic and camera G-buffers};
+    \node[resbox, below=6mm of gen] (vol) {\textbf{3D textures (\texttt{Texture3D})}\\Static and dynamic distance fields\\Seed textures and integer grids};
+
+    % Bottom Rendering & Inspection Pipeline
+    \node[appbox, fill=white, anchor=north west] (pipe) at ([yshift=-6mm]ssbo.south west) {\textbf{Rendering and inspection (\texttt{PathTracerPipeline})}\\Primary G-buffer, SDF tracing, SVGF, and 2D slice views};
+
+    % GPU Shaders bottom row
+    \node[gpubox, anchor=north west] (sh1) at ([yshift=-6mm]pipe.south west) {\textbf{Compute shaders}\\Reference, seeds, propagation, and sign};
+    \node[gpubox, below=6mm of pipe] (sh2) {\textbf{Ray marching}\\Bisection, dynamic volume, and STBN sampling};
+    \node[gpubox, anchor=north east] (sh3) at ([yshift=-6mm]pipe.south east) {\textbf{Image and slice views}\\SVGF, isolines, and distance error};
+
+    % Connections
+    \draw[arr] (app.south -| model.north) -- (model.north);
+    \draw[arr] (app.south -| gen.north) -- (gen.north);
+    \draw[arr] (model.east) -- (gen.west);
+    \draw[arr] (model.south) -- (ssbo.north);
+    \draw[arr] (ssbo.east) -- (gen.south west);
+    \draw[arr] (gen.south) -- (vol.north);
+    \draw[arr] (ssbo.south) -- (pipe.north -| ssbo.south);
+    \draw[arr] (vol.south) -- (pipe.north -| vol.south);
+    \draw[arr] (pipe.south -| sh1.north) -- (sh1.north);
+    \draw[arr] (pipe.south -| sh2.north) -- (sh2.north);
+    \draw[arr] (pipe.south -| sh3.north) -- (sh3.north);
+  \end{tikzpicture}
+  \caption{Arquitectura modular de componentes en C++20 y flujo de recursos en GPU.}
+  \label{fig:arquitectura_componentes}
+\end{figure}
+
+La Tabla~\ref{tab:inventario_assets} recoge la procedencia y el uso de la geometría, las texturas y los shaders de las escenas de prueba.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Inventario de recursos para las escenas y el visor.}
+  \label{tab:inventario_assets}
+  \begin{tabularx}{\textwidth}{|>{\bfseries\raggedright\arraybackslash}p{35mm}|>{\raggedright\arraybackslash}p{26mm}|>{\raggedright\arraybackslash}p{30mm}|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Recurso / \textit{Asset} & Autoría / Origen & Formato / Especificación & Características técnicas y función en el sistema \\ \hline
+    Generadores de SDF y shaders & Desarrollo del TFM y adaptación del prototipo previo & GLSL 4.60 & Método de referencia, captura de semillas, JFA 3D, determinación del signo, trazado e inspección de cortes. \\ \hline
+    Geometrías analíticas (escenas 1, 2, 3 y 5) & Desarrollo propio con funciones de \texttt{hg\_sdf} & Primitivas y operaciones booleanas en GLSL & Caja de Cornell, muestrario de materiales, pedestal con esferas emisivas y habitación con ventana. \\ \hline
+    Oclusor dinámico deformable (\texttt{StretchingBox}) & Autor (desarrollo propio en el TFM) & Geometría procedimental en shader (\texttt{stretching\_box.\allowbreak vert}) & Ortoedro animado de extensión biaxial variable y espesor físico parametrizable entre $0{,}1\text{ mm}$ y $100\text{ mm}$ para estudiar fugas de luz y espesor aparente en volúmenes SDF dinámicos. \\ \hline
+    Malla poligonal \textbf{Suzanne} (\texttt{demo.gltf}) & Primitiva de Blender exportada a glTF & glTF 2.0 con datos binarios externos (\texttt{demo.bin}) & Malla de $3\,936$ triángulos utilizada en las escenas 1, 3, 4 y 5 y como objeto móvil en la escena 6. \\ \hline
+    Escena arquitectónica \textbf{Crytek Sponza} (\texttt{sponza.glb}) & M. Dabrovic y Crytek. Conversión PBR con Granite & GLB con texturas PNG externas & Malla de $262\,267$ triángulos con arcos, columnas y cortinas de doble cara. Sus materiales incluyen mapas de albedo, normales, rugosidad y metalicidad. \\ \hline
+    Máscaras de ruido azul \textbf{STBN} (\texttt{stbn0.bin}, \texttt{stbn1.bin}) & Terceros (NVIDIA Research, Wolfe et al. \cite{wolfe2022egsr}) & Texturas 3D binarias \texttt{GL\_RGBA8} ($128\times 128\times 64$) & Secuencias precomputadas \textit{void-and-cluster} de ruido azul espaciotemporal para estratificar el muestreo de Monte Carlo a 1 SPP y suprimir la inestabilidad temporal de baja frecuencia (\textit{temporal boiling}) en SVGF. \\ \hline
+  \end{tabularx}
+\end{table}
+
+\subsection{Preprocesamiento geométrico y empaquetado de mallas para GPU}
+
+Se utiliza un cargador de glTF 2.0 y GLB basado en \texttt{nlohmann/json}. Los generadores utilizan las posiciones y las normales de los triángulos. Los pases de rasterización utilizan además los materiales y las texturas.
+
+\begin{enumerate}
+  \item \textbf{Recorrido jerárquico del grafo de escena y extracción de materiales PBR.} El cargador decodifica los \textit{buffers} binarios (archivos externos, bloques \texttt{BIN} de GLB o cadenas URI en Base64) y recorre recursivamente el árbol de nodos aplicando las transformaciones locales (matrices $4\times 4$ o composición de traslación, cuaternión de rotación y escala). Por cada primitiva geométrica se registran su rango de índices (\texttt{PrimitiveRange}) y sus propiedades de material glTF 2.0 \cite{khronos_gltf2}: factor de color base, rugosidad, metalicidad, escala de normal, umbral de recorte alfa (\texttt{alphaCutoff}), atributo de doble cara (\texttt{doubleSided}) e identificadores de texturas asociadas.
+  \item \textbf{Normalización espacial y ajuste automático (\texttt{compute\allowbreak FitTransform}).} Durante la extracción de vértices se calcula la caja delimitadora alineada con los ejes (\textit{Axis-Aligned Bounding Box}, AABB) del modelo, dada por $\text{AABB}_{\min}$ y $\text{AABB}_{\max}$. Dado un volumen SDF cúbico de tamaño métrico $W$ (\texttt{worldSize}) centrado en $\mathbf{o}_w$ (\texttt{worldOffset}) y una fracción de margen perimetral $\rho \in [0, 1)$ ($0{,}15$ por defecto en volúmenes estáticos y $0{,}33$ en el volumen dinámico local), se construye una matriz de transformación uniforme que centra y escala isotrópicamente la malla:
+  \begin{equation}
+    s = \frac{W \cdot (1 - \rho)}{\max\left(\Delta_x, \Delta_y, \Delta_z, 10^{-5}\right)}, \quad \text{con } (\Delta_x, \Delta_y, \Delta_z) = \text{AABB}_{\max} - \text{AABB}_{\min}
+  \end{equation}
+  \begin{equation}
+    \mathbf{M}_{\text{fit}} = \mathbf{T}(\mathbf{o}_w) \cdot \mathbf{S}(s, s, s) \cdot \mathbf{T}\!\left(-\frac{\text{AABB}_{\min} + \text{AABB}_{\max}}{2}\right)
+  \end{equation}
+  Este margen perimetral garantiza que la isosuperficie cero quede completamente contenida en el interior del dominio discretizado y evita discontinuidades de borde durante el muestreo trilineal.
+  \item \textbf{Fusión espacial de vértices (\textit{vertex welding}) y pseudonormales ponderadas por ángulo.} Los archivos glTF suelen duplicar vértices a lo largo de las costuras de coordenadas de textura (UV) o límites de grupos de suavizado. Si las normales de vértice se promediaran únicamente por índice de vértice del archivo, las aristas con costuras UV presentarían normales discontinuas que provocarían inversiones de signo en las regiones de Voronoi de arista y vértice \cite{baerentzen2005}. Para resolver este problema, el preprocesador cuantiza las posiciones tridimensionales transformadas sobre una cuadrícula fina de paso $\epsilon_w = 10^{-5} \cdot \max(\|\text{AABB}_{\max} - \text{AABB}_{\min}\|, 10^{-4})$ e indexa cada posición en una tabla hash espacial (\texttt{WeldKey}). Sobre cada clase de equivalencia geométrica fusionada, se acumula la normal de cada cara adyacente $n_{F_k}$ ponderada por el ángulo interior de apertura $\theta_k$ en dicho vértice:
+  \begin{equation}
+    \theta_k = \arccos\!\left(\text{clamp}\!\left(\frac{\mathbf{e}_{k,1} \cdot \mathbf{e}_{k,2}}{\|\mathbf{e}_{k,1}\| \, \|\mathbf{e}_{k,2}\|}, -1, 1\right)\right), \quad \mathbf{n}_v = \frac{\sum_{k} \theta_k \, \mathbf{n}_{F_k}}{\left\|\sum_{k} \theta_k \, \mathbf{n}_{F_k}\right\|}
+  \end{equation}
+  Adicionalmente, cuando una primitiva pertenece a un material marcado como de doble cara (\texttt{double\allowbreak Sided}) en glTF (como las cortinas y estandartes de Crytek Sponza), dicho indicador booleano se codifica en la cuarta componente ($w = 1{,}0$) de los vectores normales del triángulo para que los generadores volumétricos excluyan las láminas abiertas del cálculo de \textit{winding number} interior/exterior.
+  \item \textbf{Empaquetado en \texttt{GpuTriangle} (\texttt{std430}) y caché de validación del SSBO.} Cada triángulo transformado al espacio de mundo se empaqueta en una estructura contigua de 96 bytes compuesta por seis vectores de cuatro componentes en coma flotante de 32 bits, cuya disposición exacta se muestra en la Tabla~\ref{tab:gputriangle_layout}. El motor \texttt{SdfGenerator} mantiene una caché de estado sobre el \textit{buffer} \texttt{m\_triangleSsbo} (número de triángulos, extremos del AABB y matriz de transformación), evitando reconstruir y retransmitir los datos por el bus PCIe cuando se modifican únicamente parámetros del algoritmo como la resolución del volumen o la variante de JFA.
+\end{enumerate}
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Estructura de memoria de \texttt{GpuTriangle} (96 bytes) alineada según el estándar \texttt{std430}.}
+  \label{tab:gputriangle_layout}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}l|c|c|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Campo & Tipo GLSL / C++ & Rango de bytes & Datos \\ \hline
+    \texttt{v0} & \texttt{vec4} / \texttt{glm::vec4} & 0 -- 15 & \texttt{xyz}: posición en mundo del vértice 0; \texttt{w}: reservado ($0{,}0$). \\ \hline
+    \texttt{v1} & \texttt{vec4} / \texttt{glm::vec4} & 16 -- 31 & \texttt{xyz}: posición en mundo del vértice 1; \texttt{w}: reservado ($0{,}0$). \\ \hline
+    \texttt{v2} & \texttt{vec4} / \texttt{glm::vec4} & 32 -- 47 & \texttt{xyz}: posición en mundo del vértice 2; \texttt{w}: reservado ($0{,}0$). \\ \hline
+    \texttt{n0} & \texttt{vec4} / \texttt{glm::vec4} & 48 -- 63 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 0; \texttt{w}: indicador \texttt{doubleSided} ($1{,}0$ si es lámina abierta, $0{,}0$ si es cerrada). \\ \hline
+    \texttt{n1} & \texttt{vec4} / \texttt{glm::vec4} & 64 -- 79 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 1; \texttt{w}: indicador \texttt{doubleSided}. \\ \hline
+    \texttt{n2} & \texttt{vec4} / \texttt{glm::vec4} & 80 -- 95 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 2; \texttt{w}: indicador \texttt{doubleSided}. \\ \hline
+  \end{tabularx}
+\end{table}
+
+\subsection{Diseño del generador de referencia exacta en GPU (\texttt{ExactBaseline})}
+
+En el método de referencia se calcula la distancia mínima a todos los triángulos para cada centro de vóxel, sin aproximar la geometría mediante semillas. Cuando se genera un campo con signo, se acumulan también los ángulos sólidos de los triángulos orientados. El recorrido exhaustivo requiere $\mathcal{O}(V^3 \cdot N_{\text{tris}})$ evaluaciones.
+
+Para optimizar el acceso a memoria sin alterar la exactitud matemática, el \textit{compute shader} se organiza en grupos de trabajo tridimensionales de $4 \times 4 \times 4 = 64$ hilos y declara un bloque de memoria compartida integrada en el chip (\textit{shared memory tile}) con capacidad para 64 estructuras \texttt{GpuTriangle} ($64 \times 96 = 6.144\text{ bytes}$ por grupo de trabajo). El bucle principal procesa la malla en bloques sucesivos de 64 triángulos:
+
+\begin{enumerate}
+  \item \textbf{Carga cooperativa.} Los hilos del grupo cargan un bloque de hasta 64 triángulos en memoria compartida y se sincronizan antes de leerlo. Así se reutiliza el mismo bloque para evaluar hasta 64 vóxeles.
+  \item \textbf{Evaluación analítica de distancia por regiones de Voronoi.} Cada hilo recorre secuencialmente los 64 triángulos alojados en memoria compartida y evalúa la función \texttt{closestPointOnTriangle} siguiendo la partición en siete regiones de Voronoi (tres vértices, tres aristas y el interior de la cara) formulada por Ericson \cite{ericson2004}, conservando la menor distancia cuadrática $d_{\min}^2$.
+  \item \textbf{Determinación del signo mediante ángulo sólido (\textit{Generalized Winding Numbers}).} Cuando la generación se ejecuta en modo con signo, el mismo recorrido sobre el bloque de memoria compartida acumula el ángulo sólido con signo $\Omega_m(\mathbf{p})$ subtendido por cada triángulo $T_m = (\mathbf{a}, \mathbf{b}, \mathbf{c})$ desde el centro del vóxel $\mathbf{p}$, aplicando la fórmula trigonométrica exacta de Oosterom y Strackee utilizada por Jacobson et al. \cite{jacobson2013}:
+  \begin{equation}
+    \tan\!\left(\frac{\Omega_m(\mathbf{p})}{2}\right) = \frac{\mathbf{q}_a \cdot (\mathbf{q}_b \times \mathbf{q}_c)}{\|\mathbf{q}_a\|\|\mathbf{q}_b\|\|\mathbf{q}_c\| + (\mathbf{q}_a \cdot \mathbf{q}_b)\|\mathbf{q}_c\| + (\mathbf{q}_b \cdot \mathbf{q}_c)\|\mathbf{q}_a\| + (\mathbf{q}_c \cdot \mathbf{q}_a)\|\mathbf{q}_b\|}
+  \end{equation}
+  donde $\mathbf{q}_a = \mathbf{a} - \mathbf{p}$, $\mathbf{q}_b = \mathbf{b} - \mathbf{p}$ y $\mathbf{q}_c = \mathbf{c} - \mathbf{p}$. Al concluir el recorrido de los $N_{\text{tris}}$ triángulos, se normaliza el \textit{winding number} total $w(\mathbf{p}) = \frac{1}{4\pi}\sum_{m} \Omega_m(\mathbf{p})$ y se asigna signo negativo (interior) si $|w(\mathbf{p})| \ge 0{,}5$, o positivo (exterior) en caso contrario:
+  \begin{equation}
+    f_{\text{ref}}(\mathbf{p}) = \begin{cases}
+      -\sqrt{d_{\min}^2} & \text{si } |w(\mathbf{p})| \ge 0{,}5 \text{ y modo con signo}, \\
+      +\sqrt{d_{\min}^2} & \text{en otro caso.}
+    \end{cases}
+  \end{equation}
+\end{enumerate}
+
+\subsection{Diseño de los generadores basados en captura superficial y JFA 3D}
+
+En la Figura~\ref{fig:pipeline_jfa} se muestra la secuencia de generación. Primero se seleccionan muestras de superficie como semillas. Después se propagan sus posiciones y normales mediante JFA 3D \cite{rong2006}, alternando dos pares de texturas. Por último, se calcula la distancia y se asigna el signo según la modalidad de captura.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{tikzpicture}[
+    node distance=5.5mm and 5mm,
+    font=\footnotesize\sffamily,
+    stage/.style={draw=black, line width=0.7pt, rounded corners=2pt, align=center, inner sep=4pt, fill=white},
+    seedmode/.style={stage, fill=uoccyan!18, text width=42mm, minimum height=13mm},
+    corepass/.style={stage, fill=white, text width=140mm, line width=0.8pt},
+    splitpass/.style={stage, fill=tablegray, text width=66mm},
+    outpass/.style={stage, fill=uocblue!10, text width=140mm, line width=0.8pt},
+    arr/.style={->, >=Latex, line width=0.75pt}
+  ]
+    % Atomic Min Grid (placed first or anchored below m2)
+    \node[seedmode] (m1) {\textbf{A. Shell voxelization}\\One thread per triangle};
+    \node[seedmode, right=4mm of m1] (m2) {\textbf{B. Orthographic capture}\\Six views in a $3\times 2$ atlas};
+    \node[seedmode, right=4mm of m2] (m3) {\textbf{C. Camera capture}\\Current view with optional seed reuse};
+
+    % Atomic Min Grid
+    \node[corepass, below=7mm of m2] (atomic) {\textbf{1A. Atomic seed selection}\\Select the lowest packed value for each voxel.\\Store distance in the high bits and the sample index in the low bits.};
+
+    % Seed Resolve
+    \node[corepass, below=5mm of atomic] (resolve) {\textbf{1B. Seed resolution}\\Read the selected sample. Write its surface position and normal.};
+
+    % JFA Loop
+    \node[corepass, below=5mm of resolve] (jfa) {\textbf{2. 3D Jump Flooding}\\Test 27 positions per voxel at each step.\\Swap the input and output textures after each pass.};
+
+    % Stage 3 branches
+    \node[splitpass, minimum height=17mm, anchor=north west] (wind) at ([yshift=-5.5mm]jfa.south west) {\textbf{3A. Axial sign votes}\\Count oriented crossings in directions $\pm X$, $\pm Y$, and $\pm Z$.};
+    \node[splitpass, minimum height=17mm, anchor=north east] (slab) at ([yshift=-5.5mm]jfa.south east) {\textbf{3B. Other sign rules}\\Use the sample normal, a thin slab, or unsigned distance.};
+
+    % Finalize
+    \node[outpass, anchor=north west] (fin) at ([yshift=-5.5mm]wind.south west) {\textbf{3C. Distance field}\\Write the result to a 3D texture in \texttt{GL\_R32F} or \texttt{GL\_R16F}.};
+
+    % Arrows
+    \draw[arr] (m1.south) |- ++(0,-2.5mm) -| (atomic.north -| m1.south);
+    \draw[arr] (m2.south) -- (atomic.north);
+    \draw[arr] (m3.south) |- ++(0,-2.5mm) -| (atomic.north -| m3.south);
+    \draw[arr] (atomic) -- (resolve);
+    \draw[arr] (resolve) -- (jfa);
+    \draw[arr] (jfa.south -| wind.north) -- (wind.north);
+    \draw[arr] (jfa.south -| slab.north) -- (slab.north);
+    \draw[arr] (wind.south) -- (fin.north -| wind.south);
+    \draw[arr] (slab.south) -- (fin.north -| slab.south);
+  \end{tikzpicture}
+  \caption{\textit{Pipeline} en GPU de los generadores basados en captura superficial y propagación JFA 3D.}
+  \label{fig:pipeline_jfa}
+\end{figure}
+
+\subsubsection{Modalidades de captura e inicialización atómica de semillas subvóxel}
+
+Deben conservarse las coordenadas de las muestras dentro de cada vóxel. En las pruebas iniciales, utilizar el centro del vóxel como semilla produjo escalones visibles incluso con interpolación trilineal. Primero se selecciona una muestra por vóxel y después se recuperan sus coordenadas de superficie $\mathbf{q}$ y su normal $\mathbf{n}$.
+
+Varios triángulos o píxeles pueden aportar muestras al mismo vóxel. Para que la selección sea independiente del orden de ejecución, se guarda en una textura de enteros de 32 bits el mínimo atómico de un valor empaquetado. Los bits altos contienen la distancia cuantizada y los bajos contienen el índice de la muestra. El índice resuelve los empates de cuantización. Se aplican tres modalidades de captura:
+
+\begin{enumerate}
+  \item \textbf{Voxelización de capa superficial (\texttt{JfaVoxelShell}).} Se asigna un hilo por triángulo y se recorren los centros de vóxel en su caja delimitadora ampliada en $r_{\text{shell}} = 1{,}75\,\Delta x_{\text{vóxel}}$, donde $\Delta x_{\text{vóxel}} = W/V$. Se descartan los puntos cuya distancia al plano o al triángulo supera ese radio. Para cada candidato se combinan 12 bits de distancia cuantizada y 20 bits de índice. El índice máximo se reserva, por lo que el límite es de $2^{20}-1$ triángulos.
+  \begin{equation}
+    \begin{aligned}
+      D_{\text{q}} &= \text{uint}\!\left(\text{clamp}\!\left(\frac{d}{2\,\Delta x_{\text{vóxel}}}, 0, 1\right) \cdot 4095\right), \\
+      S_{\text{pack}} &= (D_{\text{q}} \ll 20) \mid (\text{triIdx} \;\&\; \text{0xFFFFF})
+    \end{aligned}
+  \end{equation}
+  Se selecciona el candidato con el menor valor empaquetado mediante una operación de mínimo atómico.
+  \item \textbf{Captura ortográfica en seis vistas (\texttt{JfaGBufferSplat}).} Se rasteriza la malla con prueba de profundidad y sin descartar las caras traseras. Las seis vistas ($\pm X$, $\pm Y$ y $\pm Z$) ocupan un atlas de $3\times 2$ con $256\times 256$ píxeles por vista. Se registra la posición de cada muestra y su normal mediante codificación octaédrica cuantizada a 16 bits. Se proyecta cada muestra en el volumen y se aplica el mínimo atómico. Los bits bajos identifican el píxel de origen.
+  \item \textbf{Captura desde el G-Buffer de cámara (\texttt{JfaCameraGBuffer}).} Se aplica la misma selección atómica a las muestras visibles desde la cámara actual. Para un objeto dinámico se seleccionan sus píxeles mediante el identificador de material.
+\end{enumerate}
+
+Se recuperan la posición y la normal de la muestra seleccionada en cada vóxel. Se almacenan en el primer par de texturas de propagación. Si se activa la acumulación temporal, se conserva la más próxima al centro del vóxel entre la observación nueva y la almacenada de fotogramas anteriores. Al cambiar la vista se pueden incorporar superficies antes ocultas.
+
+\subsubsection{Propagación espacial iterativa y variantes (\texorpdfstring{$\text{JFA}$, $\text{JFA}+1$, $1+\text{JFA}$}{JFA, JFA+1, 1+JFA})}
+
+En la segunda fase (\texttt{jfa\_step.comp}), la información de posición y normal de las semillas superficiales se propaga al resto de vóxeles vacíos del dominio en una secuencia logarítmica de pasadas de salto. Para una resolución $V$, el generador construye el vector de pasos de salto según la variante seleccionada:
+
+\begin{itemize}
+  \item \textbf{JFA estándar:} $k \in \{ 2^{\lfloor \log_2(V-1) \rfloor}, \dots, 4, 2, 1 \}$ ($\log_2 V$ pasadas para potencias de dos).
+  \item \textbf{Variante $\text{JFA}+1$.} Añade una pasada suplementaria con $k = 1$ al final de la secuencia estándar ($\log_2 V + 1$ pasadas) para corregir errores de frontera entre celdas de Voronoi adyacentes.
+  \item \textbf{Variante $1+\text{JFA}$.} Se antepone una pasada con $k=1$ al salto máximo. Si $V$ es una potencia de dos, el salto máximo es $V/2$ y se ejecutan $\log_2 V+1$ pasadas en total.
+\end{itemize}
+
+En cada pasada se consultan las semillas válidas del vecindario $\mathcal{N}_k$ para el salto $k$, incluida la semilla del propio vóxel. Se calcula la distancia cuadrática $\|\mathbf{p}_{ij\ell}-\mathbf{q}_{\text{cand}}\|^2$ desde el centro del vóxel $(i,j,\ell)$ hasta la posición de cada candidata. Se guardan la posición y la normal de la candidata más cercana. Las texturas de entrada y de salida se intercambian al terminar la pasada.
+
+\subsubsection{Determinación topológica del signo por barrido axial en seis direcciones y tratamiento de láminas abiertas}
+
+En las pruebas iniciales se observó que la normal de la semilla más cercana podía clasificar como interior parte del espacio vacío cerca de concavidades, aristas agudas o superficies abiertas. Sumar los ángulos sólidos de todos los triángulos en cada vóxel \cite{jacobson2013} recuperaría el coste del método de referencia.
+
+Se ha implementado una estimación del signo en seis direcciones ($\pm X$, $\pm Y$ y $\pm Z$) a partir del recuento de cruces orientados. Se toman como antecedentes la voxelización sólida paralela en GPU \cite{schwarz2010} y los mapas de rayos ortogonales \cite{krayer2019}. El coste de la primera fase depende de la superficie proyectada de los triángulos. El de la segunda depende del número de vóxeles.
+
+\begin{enumerate}
+  \item \textbf{Rasterización de cruces orientados.} Para cada eje $w$ se proyectan los triángulos sobre el plano ortogonal. Se excluyen las superficies marcadas como de doble cara. Cada columna de vóxeles representa un rayo de muestreo con un pequeño desplazamiento para evitar cruces ambiguos en vértices o aristas compartidas. Si el rayo cruza el triángulo en la coordenada $w_{\text{hit}}$, se añade a la celda $\lceil w_{\text{hit}} \rceil$ un $+1$ si entra o un $-1$ si sale, según la orientación de la cara. La suma es atómica porque varios triángulos pueden afectar a la misma celda.
+  \item \textbf{Suma acumulada y votos.} Un hilo recorre cada columna y calcula para el vóxel $k$ la suma $C_{+w}(k)=\sum_{m=0}^{k}\Delta_{\text{wind}}(m)$. La suma en sentido contrario se obtiene como $C_{-w}(k)=C_{+w}(k)-C_{+w}(V-1)$. Cada dirección con suma positiva aporta un voto de interior. Se obtienen hasta dos votos por eje y seis en total.
+\end{enumerate}
+
+En la pasada final (\texttt{jfa\_finalize.comp}), el shader unifica los distintos casos topológicos para calcular el valor escalar definitivo de cada vóxel:
+
+\begin{itemize}
+  \item \textbf{Voxelización de capa superficial con signo.} Se clasifica como interior un vóxel que recibe al menos cinco votos. Con tres o cuatro votos, se clasifica como interior si la normal local orienta el punto hacia el interior o si la distancia a la semilla es inferior a $0{,}75\,\Delta x_{\text{vóxel}}$. La regla reduce los falsos interiores observados en una moldura abierta de Sponza. En muestras de doble cara se aplica $f(\mathbf{p})=d-0{,}55\,\Delta x_{\text{vóxel}}$ para representar la lámina con un espesor mínimo.
+  \item \textbf{Láminas finas con signo para capturas parciales de cámara.} Cuando se captura un objeto dinámico desde una única vista de cámara (\texttt{u\_shellHalfThickness} $> 0$), solo se observa su cara frontal. En lugar de generar un volumen sin signo que engrosaría el objeto hacia la cámara y desplazaría sus sombras, \texttt{jfa\_finalize.comp} construye analíticamente detrás de cada semilla capturada $(\mathbf{q}^*, \mathbf{n}^*)$ un disco tangente o lámina con signo de radio $r_p = 1{,}2\,\Delta x_{\text{vóxel}}$ y semiespesor $h_{\text{slab}}$ desplazado hacia el interior ($-\mathbf{n}^*$):
+  \begin{equation}
+    s = (\mathbf{p} - \mathbf{q}^*) \cdot \mathbf{n}^*, \quad t_{\perp} = \|(\mathbf{p} - \mathbf{q}^*) - s\,\mathbf{n}^*\|, \quad \mathbf{q}_2 = \left(t_{\perp} - r_p,\; |s + h_{\text{slab}}| - h_{\text{slab}}\right)
+  \end{equation}
+  \begin{equation}
+    f_{\text{slab}}(\mathbf{p}) = \|\max(\mathbf{q}_2, \mathbf{0})\| + \min(\max(q_{2,x}, q_{2,y}), 0)
+  \end{equation}
+  Esta formulación mantiene la isosuperficie frontal exactamente en $s = 0$ sobre los puntos observados y acota una región interior negativa de espesor $2\,h_{\text{slab}}$ detrás de la superficie visible.
+  \item \textbf{Signo a partir de la normal local.} En la captura ortográfica con signo se usa la orientación de la normal de la semilla. Para una muestra marcada como de doble cara, se conserva la distancia no negativa.
+  \item \textbf{Modo de distancia sin signo.} Se almacena $f(\mathbf{p}) = \|\mathbf{p} - \mathbf{q}^*\|$. Este modo se utiliza en el volumen estático de Sponza.
+\end{itemize}
+
+\subsection{Integración en el \textit{path tracer}, volúmenes dinámicos e inspección}
+
+\subsubsection{Trazado de rayos sobre volúmenes SDF discretos, bisección de cruces y comparación con mallas PBR}
+
+Al incorporar los volúmenes de malla, se trasladaron las consultas de sombra del espacio de pantalla al campo tridimensional. El visor utiliza ese campo también para calcular la oclusión y la iluminación indirecta.
+
+\begin{enumerate}
+  \item \textbf{Detección del cruce y refinamiento por bisección.} La interpolación y el avance discreto pueden llevar el rayo de una distancia positiva a otra negativa entre dos muestras consecutivas. Si se produce un cambio de signo, se considera que un rayo de sombra u oclusión ha encontrado un obstáculo. Para los rayos primarios y de reflexión, se refina por bisección el intervalo que contiene el cruce hasta localizarlo con precisión subvóxel.
+  \item \textbf{Avance y compensación en campos sin signo.} Cuando se utiliza un campo aproximado, se aplica un factor de $0{,}85$ a la magnitud del paso para reducir el riesgo de atravesar una superficie. En un campo sin signo, la interpolación trilineal puede dar valores positivos incluso sobre la superficie original. En el visor se resta $0{,}55\,\Delta x_{\text{vóxel}}$ de la distancia para representar esa superficie como una lámina delgada.
+  \item \textbf{Iluminación directa y rebotes especulares.} Los rayos de sombra se limitan a la distancia hasta la luz. Se omiten si la BRDF no aporta energía a la muestra. Para cada muestra de luz, se evalúa el término de Fresnel con el ángulo entre la dirección de vista y el \textit{half-vector}, que biseca las direcciones hacia la cámara y hacia la luz \cite{pharr2023}. En superficies rugosas se modera la probabilidad de rebote especular para reducir los contornos oscuros observados a ángulos rasantes.
+  \item \textbf{Comparación de geometrías.} El selector \textit{Scene geometry} permite cambiar entre el campo generado y las mallas texturizadas con la misma cámara e iluminación. Con las mallas originales se rasterizan la visibilidad primaria y los materiales PBR. Las consultas de sombra, oclusión e iluminación indirecta se realizan sobre los campos de distancia.
+\end{enumerate}
+
+\subsubsection{Volúmenes SDF locales para objetos dinámicos y persistencia fuera de cámara}
+
+En Crytek Sponza se utiliza un volumen estático de $30\ \text{m}$ de lado para la arquitectura y un volumen local para el objeto móvil. En la configuración por defecto, el volumen local tiene $48^3$ vóxeles y un lado de $3{,}0\ \text{m}$. El volumen se desplaza con el objeto. Así se concentra la resolución en la región que cambia y se reutiliza el volumen de la escena.
+
+Se han diseñado dos modos experimentales de objeto dinámico seleccionables en tiempo real:
+
+\begin{enumerate}
+  \item \textbf{Malla rígida móvil (\texttt{MovingMesh}).} Suzanne se desplaza por el eje longitudinal del atrio según $x(t)=1{,}5+4{,}0\sin(0{,}5t)$ y gira $180^\circ$ al cambiar de sentido. El volumen se define en el sistema local de la malla. Con centro $\mathbf{c}_{\text{dyn}}(t)$ y rotación $\mathbf{R}_{\text{dyn}}(t)$, la transformación de un punto a ese sistema se expresa mediante la siguiente ecuación.
+  \begin{equation}
+    \mathbf{p}_{\text{local}} = \mathbf{R}_{\text{dyn}}(t)^{\mathsf{T}} \left( \mathbf{p}_{\text{mundo}} - \mathbf{c}_{\text{dyn}}(t) \right)
+  \end{equation}
+  Mientras el volumen queda dentro del campo de visión, se extraen del G-Buffer los píxeles del objeto móvil. Se transforman sus posiciones y normales al sistema local y se incorporan a las semillas acumuladas. Se genera el campo mediante JFA 3D con un semiespesor de lámina de $0{,}9\,\Delta x_{\text{vóxel}}$. Cuando el objeto sale del encuadre, se conserva el volumen reconstruido para que pueda seguir proyectando sombras. El visor permite compararlo con un volumen de referencia precalculado sobre toda la malla. Para filtrar la imagen, se reproyecta la geometría móvil con la transformación del objeto entre fotogramas y se conserva el historial de las superficies estáticas.
+  \item \textbf{Oclusor deformable (\texttt{StretchingBox}).} Se utiliza un ortoedro procedimental cuyas dimensiones cambian en los ejes locales $X$ e $Y$. Su espesor en $Z$ se puede ajustar de $0{,}1$ a $100\ \text{mm}$. Las semillas se capturan de nuevo en cada fotograma porque las observaciones anteriores corresponden a otra forma. Con este modo se estudian las fugas de luz cuando el espesor de la geometría es inferior al tamaño de un vóxel.
+\end{enumerate}
+
+En la Figura~\ref{fig:sponza_dinamico_pec3} se comparan los dos modos desde el mismo punto de vista. Al rasterizar las mallas, se conservan su geometría y sus materiales. La sombra del objeto móvil se obtiene del volumen local.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_sponza_sdf_bounds.png}
+    \par\vspace{1mm}{\footnotesize (a) Volúmenes SDF ($128^3$ estático y $48^3$ dinámico) con los límites del volumen marcados}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.49\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_sponza_pbr_shadow.png}
+    \par\vspace{1mm}{\footnotesize (b) Mallas PBR originales con sombra dinámica trazada en SDF}
+  \end{minipage}
+  \caption{Crytek Sponza en dos modos de visualización. En (a) se marcan los límites del volumen local. En (b) se conservan las mallas texturizadas y se traza la sombra dinámica sobre el campo SDF.}
+  \label{fig:sponza_dinamico_pec3}
+\end{figure}
+
+Con un volumen por objeto, el uso de memoria y el número de consultas de trazado aumentan al añadir objetos. Como extensión se plantea evaluar un volumen compartido en el espacio de la cámara o varios volúmenes centrados en ella. Se podrían actualizar desde el G-Buffer y conservar observaciones entre fotogramas por reproyección. Para los objetos fuera de cámara se podrían mantener volúmenes locales con actualizaciones espaciadas. Su coste y su cobertura representan cuestiones abiertas.
+
+\subsubsection{Diseño de las escenas de validación, inspector de cortes 2D e instrumentación en GPU}
+
+Las seis escenas de la Tabla~\ref{tab:escenas_diseno} constituyen un banco de pruebas. Se pueden seleccionar de forma independiente para examinar efectos concretos, desde la transferencia de color en un recinto sencillo hasta las sombras de objetos móviles en el atrio de Sponza. La Figura~\ref{fig:escena3_suzanne} muestra cómo se combina el volumen de Suzanne con el pedestal y dos esferas emisivas.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Diseño y configuración por defecto de las seis escenas de validación del sistema.}
+  \label{tab:escenas_diseno}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}c|>{\bfseries\raggedright\arraybackslash}p{22mm}|>{\raggedright\arraybackslash}p{28mm}|>{\raggedright\arraybackslash}p{17mm}|>{\raggedright\arraybackslash}p{25mm}|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} N.º & Escena & Geometría y modelo SDF & Res. / Tam. & Método base & Propósito de diseño y criterios de validación \\ \hline
+    1 & \texttt{Cornell Box} & Recinto analítico acotado + malla \texttt{demo.gltf} & $64^3$ \newline ($1{,}4\text{ m}$) & \texttt{ExactBaseline} (con signo) & Validar el equilibrio radiométrico, las sombras suaves de contacto y el \textit{color bleeding} de las paredes roja y verde sobre un volumen SDF cerrado. \\ \hline
+    2 & \texttt{Primitives Showcase} & Primitivas analíticas CSG (toro, esferas, columnas) & Sin volumen & No aplicable & Evaluar materiales metálicos, dieléctricos y emisivos sobre suelo de pizarra pulida, así como la transición atmosférica en horizontes abiertos. \\ \hline
+    3 & \texttt{Hybrid Mesh + SDF} & Pedestal, muro y dos esferas analíticas + \texttt{demo.gltf} & $64^3$ \newline ($2{,}8\text{ m}$) & \texttt{JfaVoxelShell} ($\text{JFA}+1$, signo) & Evaluar la composición espacial híbrida entre funciones SDF analíticas y texturas 3D generadas por JFA bajo iluminación multicolor cercana. \\ \hline
+    4 & \texttt{3D Texture Only} & Dominio vacío + volumen \texttt{demo.gltf} aislado & $128^3$ \newline ($4{,}0\text{ m}$) & \texttt{JfaVoxelShell} ($\text{JFA}+1$, signo) & Aislar el volumen 3D generado sin interferencia de primitivas externas para medir error numérico, inspeccionar cortes 2D y comparar con la malla rasterizada. \\ \hline
+    5 & \texttt{3D Texture Room} & Dominio vacío + volumen \texttt{demo.gltf} / estancia & $128^3$ \newline ($2{,}5\text{ m}$) & \texttt{JfaGBuffer\allowbreak Splat} ($\text{JFA}+1$, signo) & Contrastar la captura superficial por atlas ortográfico de 6 vistas frente a la voxelización directa bajo iluminación direccional rasante. \\ \hline
+    6 & \texttt{Sponza Atrium} & Volumen estático \texttt{sponza.glb} + volumen dinámico local & $128^3$ ($30\text{ m}$) \newline + $48^3$ ($3\ \text{m}$) & \texttt{JfaVoxelShell} sin signo y captura de cámara & Prueba de estrés arquitectónica ($262\,267$ triángulos): evaluar escalabilidad en GPU, superficies abiertas de doble cara y sombras de objetos dinámicos fuera de cámara. \\ \hline
+  \end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth]{docs/assets/scene3_canonical_clean.png}
+  \caption{Suzanne sobre el pedestal en la escena \textit{Hybrid Mesh + SDF}, con iluminación indirecta de dos esferas emisivas.}
+  \label{fig:escena3_suzanne}
+\end{figure}
+
+Con el fin de examinar directamente el interior de las texturas tridimensionales sin depender de los efectos ópticos del trazador de rayos (cumpliendo el objetivo específico OE5), se ha diseñado el \textbf{inspector interactivo de cortes ortogonales bidimensionales} (\textit{2D Orthogonal Slice Inspector}) integrado en el shader \texttt{linear\_to\_srgb.frag}. El inspector permite seccionar el volumen activo a lo largo de cualquiera de los tres planos cartesianos principales ($X/YZ$, $Y/XZ$ o $Z/XY$) en una coordenada normalizada $s \in [0, 1]$, ofreciendo dos modos analíticos de representación:
+
+\begin{enumerate}
+  \item \textbf{Modo de isolíneas y clasificación de signo (\textit{SDF Isolines \& Sign}).} Codifica las regiones interiores negativas ($f < 0$) mediante una escala de tonos azules y las regiones exteriores positivas ($f > 0$) mediante una escala cálida de naranjas, moduladas por la distancia normalizada $|f| / (0{,}4\,W)$. Sobre este campo continuo se superponen bandas periódicas de isolíneas oscuras cada $2\,\Delta x_{\text{vóxel}}$ mediante una función de onda triangular suavizada y se resalta la isosuperficie cero ($|f| < 0{,}9\,\Delta x_{\text{vóxel}}$) con un contorno blanco de alta visibilidad.
+  \item \textbf{Modo de mapa de calor de error absoluto (\textit{Absolute Error Heatmap} $|f_{\text{JFA}} - f_{\text{ref}}|$).} Muestrea simultáneamente en la misma coordenada tridimensional $\mathbf{u} \in [0, 1]^3$ el volumen candidato generado por cualquiera de las variantes de JFA y el volumen de referencia exacto \texttt{m\_referenceSdfTexture} (\texttt{ExactBaseline} en \texttt{GL\_R32F}). La discrepancia absoluta $|f_{\text{JFA}}(\mathbf{u}) - f_{\text{ref}}(\mathbf{u})|$ se normaliza respecto a una escala de $2\,\Delta x_{\text{vóxel}}$ y se proyecta sobre una escala perceptualmente uniforme de cinco colores (azul oscuro $\to$ púrpura $\to$ rojo $\to$ naranja $\to$ amarillo brillante). Adicionalmente, el contorno cero de la solución de referencia se dibuja en color cian y cualquier vóxel donde exista discrepancia de signo ($(f_{\text{JFA}} < 0) \neq (f_{\text{ref}} < 0)$) se marca con un patrón en damero magenta como indicador visual de error.
+\end{enumerate}
+
+La Figura~\ref{fig:inspector_cortes_2d} muestra un corte central de Suzanne con $128^3$ vóxeles. Las isolíneas del apartado (a) permiten examinar la continuidad del campo. En (b) se observa un error bajo con voxelización superficial. En (c), los errores más visibles se concentran en las cavidades oculares, que quedan parcialmente ocultas en las vistas ortográficas.
+
+\begin{figure}[htbp]
+  \centering
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_isolines_y.png}
+    \par\vspace{1mm}{\footnotesize (a) Isolíneas y signo (\texttt{JfaVoxelShell})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_error_shell_y.png}
+    \par\vspace{1mm}{\footnotesize (b) Error $|f_{\text{JFA}} - f_{\text{ref}}|$ (\texttt{JfaVoxelShell})}
+  \end{minipage}\hfill
+  \begin{minipage}[t]{0.32\textwidth}
+    \centering
+    \includegraphics[width=\linewidth]{docs/assets/pec3_slice_error_gbuffer_y.png}
+    \par\vspace{1mm}{\footnotesize (c) Error $|f_{\text{JFA}} - f_{\text{ref}}|$ (\texttt{JfaGBufferSplat})}
+  \end{minipage}
+  \caption[Corte de Suzanne y mapas de error.]{Corte de Suzanne en el plano $XZ$ a media altura, con $128^3$ vóxeles y $\text{JFA}+1$. Para el volumen completo, la voxelización superficial presenta un MAE de $0{,}25\ \text{mm}$ y una coincidencia de signo del $99{,}995$\,\%. El MAE de la captura ortográfica es de $1{,}75\ \text{mm}$.}
+  \label{fig:inspector_cortes_2d}
+\end{figure}
+
+En la interfaz se muestran los tiempos de GPU y se pueden marcar los límites de los volúmenes. La instrumentación distingue el tiempo de un fotograma del coste de las etapas del generador.
+
+\begin{itemize}
+  \item \textbf{Medición por fotograma.} Se consultan marcas de tiempo de OpenGL sin bloquear la CPU. Se distinguen el renderizado completo, el trazado de rayos y la actualización del volumen. Para el volumen dinámico, el panel muestra la inicialización de semillas (\textit{Seed}), su propagación (\textit{Flood}) y la escritura del campo (\textit{Fin}). El desglose separa el borrado de datos (\textit{Clear}), la proyección de muestras (\textit{G-Buffer splat}) y la recuperación de su posición y normal (\textit{Resolve}).
+  \item \textbf{Medición del generador.} En las generaciones bajo demanda se miden la inicialización de semillas, la propagación y la escritura del campo. Se estima la memoria utilizada según el tamaño y el formato de los recursos. El comparador calcula el MAE, el RMSE, el error máximo y la coincidencia de signo.
+\end{itemize}
+
+\subsection{Verificación experimental preliminar}
+\label{sec:verificacion_preliminar}
+
+Se realizaron pruebas de regresión en GPU y mediciones exploratorias en el visor. Las primeras comprueban que la implementación cumple umbrales definidos para cada caso. Las segundas permiten observar el comportamiento del prototipo en configuraciones concretas. La Tabla~\ref{tab:verificacion_preliminar_pec3} recoge ambos tipos de comprobación.
+
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Resumen de comprobaciones numéricas y mediciones de validación de los módulos implementados.}
+  \label{tab:verificacion_preliminar_pec3}
+  \begin{tabularx}{\textwidth}{|>{\bfseries\raggedright\arraybackslash}p{33mm}|>{\raggedright\arraybackslash}p{49mm}|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Experimento / Prueba & Configuración evaluada & Resultado o umbral \\ \hline
+    Distancia y signo de Suzanne & Voxelización superficial con las tres secuencias JFA a $32^3$ ($W=2{,}0\ \text{m}$) & Coincidencia de signo $>99$\,\%, MAE $<0{,}01\ \text{m}$ y RMSE $<0{,}02\ \text{m}$ \\ \hline
+    Cuantización de la distancia & Método de referencia a $32^3$ ($W=2{,}0\ \text{m}$), con 16 y 32 bits & La textura de salida ocupa un $50$\,\% menos con 16 bits. MAE $<0{,}01\ \text{m}$ y coincidencia de signo $>99{,}5$\,\%. \\ \hline
+    Distancias de Sponza & Voxelización superficial sin signo, $\text{JFA}+1$, a $16^3$ ($W=30\ \text{m}$) & Error máximo $<0{,}002\,\Delta x_{\text{vóxel}}$ en la banda de semillas ($d_{\text{ref}}<1{,}74\,\Delta x_{\text{vóxel}}$) y MAE global $<0{,}05\,\Delta x_{\text{vóxel}}$. \\ \hline
+    Tiempo de trazado en Sponza & Atrio con el volumen estático sin signo y compensación de $0{,}55\,\Delta x_{\text{vóxel}}$ & Trazado en GPU de $4{,}31\ \text{ms}$ a $128^3$ y $3{,}70\ \text{ms}$ a $256^3$. \\ \hline
+    Persistencia de Suzanne & Captura de una vista y después de dos vistas opuestas. Comparación en $2\,996$ vóxeles próximos a la superficie de referencia. & En la banda próxima a la superficie, el MAE disminuye de $0{,}1465\ \text{m}$ a $0{,}0349\ \text{m}$. Se observa sombra fuera del encuadre. \\ \hline
+    Profundidad del oclusor deformable & Comparación entre la profundidad del SDF y la de la malla rasterizada. Espesores de $0{,}1$ y $40\ \text{mm}$. & Cobertura $>98$\,\%. Error de profundidad $<0{,}25\,\Delta x_{\text{vóxel}}$ en más del $85$\,\% de los píxeles visibles de la malla. \\ \hline
+    Estabilidad temporal en Sponza & Variación de luminancia entre fotogramas en bloques estáticos de $8\times 8$ píxeles, con un objeto móvil activo. & La fluctuación media pasa de $0{,}0199$ a $0{,}0045$. \\ \hline
+  \end{tabularx}
+\end{table}
+
+Los resultados se interpretan a partir de las hipótesis de la sección~\ref{sec:hipotesis}. Para \textbf{H1}, la generación a $128^3$ en Suzanne requirió $8{,}75\ \text{ms}$ con voxelización superficial y $8{,}13\ \text{ms}$ con captura ortográfica, en ambos casos con $\text{JFA}+1$. Para contrastar la escalabilidad se deberá comparar el tiempo de generación con el del método de referencia en varias escenas y resoluciones.
+
+Para \textbf{H2}, la voxelización superficial y la captura ortográfica obtuvieron errores medios inferiores al tamaño de un vóxel en Suzanne a $128^3$. La Figura~\ref{fig:inspector_cortes_2d} muestra la diferencia de cobertura entre ambas modalidades. Queda por medir de forma sistemática el RMSE y el coste de memoria temporal. La reducción al pasar a 16 bits corresponde a la textura de salida.
+
+Para \textbf{H3}, las pruebas del atrio muestran que los campos se pueden utilizar para el trazado interactivo en la configuración evaluada. La reproyección temporal reduce la fluctuación observada con un objeto móvil. La comparación controlada de la iluminación indirecta entre los métodos queda pendiente.

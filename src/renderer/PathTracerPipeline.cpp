@@ -4,14 +4,62 @@
 #include <cmath>
 #include <iostream>
 #include <stdexcept>
+#include <utility>
 
 namespace renderer
 {
+	namespace
+	{
+		constexpr float defaultDynamicModelExtent = 3.0f;
+
+		int clampedDynamicResolution(int resolution)
+		{
+			return std::max(resolution, 8);
+		}
+
+		float clampedDynamicGridSize(float gridSize)
+		{
+			return std::max(gridSize, 0.25f);
+		}
+
+		template<class Program>
+		void setDynamicBounds(const Program& shader, const glm::vec3& center, const glm::mat3& rotation, float gridSize)
+		{
+			shader.setUniform("dynamicGridCenter", center);
+			shader.setUniform("dynamicGridInvRot", glm::transpose(rotation));
+			shader.setUniform("dynamicGridSize", gridSize);
+		}
+
+		bool gridInView(const glm::mat4& viewProjection, const glm::vec3& center, const glm::mat3& rotation, float gridSize)
+		{
+			// Reject a cube only when all eight corners lie outside one clip plane.
+			unsigned commonPlanes = 0x3fu;
+			for (int corner = 0; corner < 8; ++corner)
+			{
+				glm::vec3 offset(corner & 1, (corner >> 1) & 1, (corner >> 2) & 1);
+				glm::vec3 worldCorner = center + rotation * ((offset - 0.5f) * gridSize);
+				glm::vec4 p = viewProjection * glm::vec4(worldCorner, 1.0f);
+				unsigned planes = 0;
+				for (int axis = 0; axis < 3; ++axis)
+				{
+					if (p[axis] < -p.w) planes |= 1u << (2 * axis);
+					if (p[axis] > p.w) planes |= 2u << (2 * axis);
+				}
+				commonPlanes &= planes;
+				if (commonPlanes == 0) return true;
+			}
+			return false;
+		}
+	}
+
 	PathTracerPipeline::PathTracerPipeline(const Config& config, const std::string& shadersRoot, const std::string& assetsRoot)
 		: m_config(config)
 		, m_shadersRoot(shadersRoot)
 		, m_assetsRoot(assetsRoot)
 	{
+		m_boundsShader = Shader(shadersRoot + "/3d/volume_bounds.vert", shadersRoot + "/3d/volume_bounds.frag");
+		m_boxShader = Shader(shadersRoot + "/3d/stretching_box.vert", shadersRoot + "/3d/gbuffer.frag");
+		glGenVertexArrays(1, &m_proceduralVao);
 		m_gbufferShader = Shader(shadersRoot + "/3d/geometry.vert", shadersRoot + "/3d/gbuffer.frag");
 		m_sdfShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/3d/sdf_raymarching.frag");
 		m_temporalShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/denoise/svgf_temporal.frag");
@@ -19,18 +67,18 @@ namespace renderer
 		m_resolveShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/postprocess/linear_to_srgb.frag");
 		m_fxaaShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/postprocess/fxaa.frag");
 		m_blitShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/postprocess/blit.frag");
-		m_sdfComputeShader = ComputeShader(shadersRoot + "/compute/generate_3d_sdf.comp");
+		m_sdfGenerator.init(shadersRoot);
 
 		if (m_config.enableAntialiasing)
 		{
 			m_sdfShader.addDefine("ANTIALIASING");
 		}
-		m_sdfShader.addDefine("MESH_SHADOW_SDF");
-
-		std::string monkeyPath = assetsRoot + "/monkey/demo.gltf";
-		if (std::filesystem::exists(monkeyPath))
+		std::string dynamicModelPath = assetsRoot + "/monkey/demo.gltf";
+		if (std::filesystem::exists(dynamicModelPath))
 		{
-			m_monkeyModel.loadGLTF(monkeyPath);
+			m_dynamicModel.loadGLTF(dynamicModelPath);
+			const auto facingEntrance = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0, 1, 0));
+			m_dynamicMeshTransform = facingEntrance * m_dynamicModel.computeFitTransform(defaultDynamicModelExtent, glm::vec3(0), 0.33f);
 		}
 
 		// Load Spatiotemporal Blue Noise (STBN) textures
@@ -55,11 +103,18 @@ namespace renderer
 
 	PathTracerPipeline::~PathTracerPipeline()
 	{
-		for (auto& tex : m_scene3DTextures)
+		for (const auto& queries : m_gpuQueries)
 		{
-			tex.dispose();
+			if (queries.timestamps.front() != 0)
+			{
+				glDeleteQueries(FrameGpuQueries::Count, queries.timestamps.data());
+			}
 		}
-		m_scene3DTextures.clear();
+		m_sceneVolumes.clear();
+		glDeleteVertexArrays(1, &m_proceduralVao);
+		m_proceduralVao = 0;
+		m_referenceSdfTexture.dispose();
+		m_sdfGenerator.dispose();
 		m_stbnTexture0.dispose();
 		m_stbnTexture1.dispose();
 		freeResources();
@@ -68,7 +123,6 @@ namespace renderer
 	void PathTracerPipeline::freeResources()
 	{
 		m_gbufferFbo.free();
-		m_backDepthFbo.free();
 		m_primaryFbo.free();
 		m_temporalFbo[0].free();
 		m_temporalFbo[1].free();
@@ -84,7 +138,6 @@ namespace renderer
 		m_gbufferNormal.dispose();
 		m_gbufferMaterial.dispose();
 		m_depthTexture.dispose();
-		m_backDepthTexture.dispose();
 
 		m_primaryIllum.dispose();
 		m_primaryNormal.dispose();
@@ -101,7 +154,6 @@ namespace renderer
 		m_temporalWorldPos[0].dispose();
 		m_temporalWorldPos[1].dispose();
 
-		m_filteredHistory.dispose();
 		m_atrousPingTexture.dispose();
 		m_atrousPongTexture.dispose();
 
@@ -120,7 +172,7 @@ namespace renderer
 
 		// 1. GBuffer textures & framebuffer (for mesh rasterization)
 		m_gbufferAlbedo = Texture(width, height, Texture::TextureType::LinearData);
-		m_gbufferWorldPos = Texture(width, height, Texture::TextureType::LinearData);
+		m_gbufferWorldPos = Texture(width, height, Texture::TextureType::AccumulationData);
 		m_gbufferNormal = Texture(width, height, Texture::TextureType::LinearData);
 		m_gbufferMaterial = Texture(width, height, Texture::TextureType::IntData);
 		m_depthTexture = Texture(width, height, Texture::TextureType::Depth);
@@ -132,12 +184,7 @@ namespace renderer
 		m_gbufferFbo.attachColorTexture(m_gbufferMaterial, 3);
 		m_gbufferFbo.attachDepthTexture(m_depthTexture);
 
-		// 2. Back-face depth target
-		m_backDepthTexture = Texture(width, height, Texture::TextureType::Depth);
-		m_backDepthFbo = Framebuffer();
-		m_backDepthFbo.attachDepthTexture(m_backDepthTexture);
-
-		// 3. Primary 1-SPP MRT Framebuffer
+		// 2. Primary 1-SPP MRT Framebuffer
 		m_primaryIllum = Texture(width, height, Texture::TextureType::LinearData);
 		m_primaryNormal = Texture(width, height, Texture::TextureType::LinearData);
 		m_primaryWorldPos = Texture(width, height, Texture::TextureType::LinearData);
@@ -151,11 +198,12 @@ namespace renderer
 		m_primaryFbo.attachColorTexture(m_primaryAlbedo, 3);
 		m_primaryFbo.attachDepthTexture(m_primaryDepth);
 
-		// 4. Temporal accumulation ping-pong buffers
+		// 3. Temporal accumulation ping-pong buffers
 		for (int i = 0; i < 2; ++i)
 		{
 			m_temporalIllum[i] = Texture(width, height, Texture::TextureType::LinearData);
-			m_temporalMoments[i] = Texture(width, height, Texture::TextureType::LinearData);
+			// Keep enough precision to subtract squared means on bright surfaces.
+			m_temporalMoments[i] = Texture(width, height, Texture::TextureType::AccumulationData);
 			m_temporalNormal[i] = Texture(width, height, Texture::TextureType::LinearData);
 			m_temporalWorldPos[i] = Texture(width, height, Texture::TextureType::LinearData);
 
@@ -166,10 +214,9 @@ namespace renderer
 			m_temporalFbo[i].attachColorTexture(m_temporalWorldPos[i], 3);
 		}
 
-		m_filteredHistory = Texture(width, height, Texture::TextureType::LinearData);
 		m_historyValid = false;
 
-		// 5. À-Trous Wavelet filter ping-pong buffers
+		// 4. A-Trous Wavelet filter ping-pong buffers
 		m_atrousPingTexture = Texture(width, height, Texture::TextureType::LinearData);
 		m_atrousPongTexture = Texture(width, height, Texture::TextureType::LinearData);
 
@@ -179,7 +226,7 @@ namespace renderer
 		m_atrousPongFbo = Framebuffer();
 		m_atrousPongFbo.attachColorTexture(m_atrousPongTexture, 0);
 
-		// 6. Legacy accumulation ping-pong buffers (RGBA32F)
+		// 5. Legacy accumulation ping-pong buffers (RGBA32F)
 		m_accumTexture[0] = Texture(width, height, Texture::TextureType::AccumulationData);
 		m_accumTexture[1] = Texture(width, height, Texture::TextureType::AccumulationData);
 
@@ -214,39 +261,71 @@ namespace renderer
 
 	void PathTracerPipeline::initSceneTextures(const std::vector<SceneDefinition>& scenes)
 	{
-		for (auto& tex : m_scene3DTextures)
-		{
-			tex.dispose();
-		}
-		m_scene3DTextures.clear();
-		m_scene3DTextures.resize(scenes.size());
-
-		for (size_t i = 0; i < scenes.size(); ++i)
-		{
-			generateSdf3DTexture(static_cast<int>(i), scenes[i].sdfBakeMode, scenes[i].sdfTextureResolution,
-								scenes[i].sdfTextureWorldSize, scenes[i].sdfTextureOffset);
-		}
+		m_sceneVolumes.clear();
+		m_sceneVolumes.resize(scenes.size());
+		m_referenceSdfTexture.dispose();
+		m_refResolution = 0;
+		m_lastSdfStats = SdfStats{};
 	}
+
+	static std::string resolveSdfModelPath(const std::string& modelPath);
 
 	void PathTracerPipeline::setScene(const SceneDefinition& scene, int sceneIndex)
 	{
+		restartDynamicExperiment();
 		m_currentSceneIndex = sceneIndex;
 		m_config.enableSdf3DTexture = scene.enableSdf3DTexture;
 		m_config.sdfTextureResolution = scene.sdfTextureResolution;
 		m_config.sdfTextureWorldSize = scene.sdfTextureWorldSize;
 		m_config.sdfTextureOffset = scene.sdfTextureOffset;
 		m_config.sdfTextureMaterialId = scene.sdfTextureMaterialId;
-		m_config.sdfBakeMode = scene.sdfBakeMode;
+		m_config.sdfMethod = scene.sdfMethod;
+		m_config.jfaVariant = scene.jfaVariant;
+		m_config.sdfFormat = scene.sdfFormat;
+		m_config.sdfModelPath = scene.sdfModelPath;
+		m_config.autoFitSdfMesh = scene.autoFitSdfMesh;
+		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate;
+		m_config.accumulateCameraSdfSeeds = scene.accumulateCameraSdfSeeds;
+		m_config.unsignedMeshDistance = scene.unsignedMeshDistance;
+		m_config.showTexturedMeshes = scene.showTexturedMeshes;
+		m_config.dynamicResolution = scene.dynamicResolution;
+		m_config.dynamicGridSize = scene.dynamicGridSize;
 
-		if (m_currentSceneIndex >= static_cast<int>(m_scene3DTextures.size()))
+		Camera sceneCam(scene.cameraPosition);
+		sceneCam.yaw = scene.cameraYaw;
+		sceneCam.pitch = scene.cameraPitch;
+		sceneCam.updateVectors();
+		sceneCam.updateMatrix(static_cast<int>(m_config.renderWidth), static_cast<int>(m_config.renderHeight));
+		m_lastCameraMatrix = sceneCam.cameraMatrix;
+		clearAccumulatedSdfSeeds();
+
+		if (m_currentSceneIndex >= static_cast<int>(m_sceneVolumes.size()))
 		{
-			m_scene3DTextures.resize(m_currentSceneIndex + 1);
+			m_sceneVolumes.resize(m_currentSceneIndex + 1);
 		}
 
-		if (m_scene3DTextures[m_currentSceneIndex].id == 0)
+		const bool refMismatch = m_referenceSdfTexture.id != 0
+			&& (m_refResolution != m_config.sdfTextureResolution
+				|| m_refWorldSize != m_config.sdfTextureWorldSize
+				|| m_refWorldOffset != m_config.sdfTextureOffset
+				|| m_refModelPath != m_config.sdfModelPath
+				|| m_refAutoFit != m_config.autoFitSdfMesh
+				|| m_refUnsignedDistance != m_config.unsignedMeshDistance);
+		if (refMismatch)
 		{
-			generateSdf3DTexture(m_currentSceneIndex, m_config.sdfBakeMode, m_config.sdfTextureResolution,
-								m_config.sdfTextureWorldSize, m_config.sdfTextureOffset);
+			m_referenceSdfTexture.dispose();
+			m_refResolution = 0;
+			m_lastSdfStats.hasReferenceComparison = false;
+		}
+
+		if (m_config.enableSdf3DTexture)
+		{
+			generateSdf3DTexture(m_currentSceneIndex);
+		}
+		else
+		{
+			m_sceneVolumes[m_currentSceneIndex] = MeshVolume{};
+			loadSdfModel(resolveSdfModelPath(m_config.sdfModelPath));
 		}
 
 		m_sdfShader.setFragmentIncludeCode("shapes", scene.glslShapesCode, true);
@@ -292,14 +371,16 @@ namespace renderer
 				static_cast<GLsizei>(albedo.size() * sizeof(glm::vec4)), albedo.data());
 			// Match the resolve pass, including its treatment of dark albedos.
 			for (size_t i = 0; i < pixels.size(); ++i)
-				for (int channel = 0; channel < 3; ++channel) pixels[i][channel] *= albedo[i][channel];
+				for (int channel = 0; channel < 3; ++channel)
+					pixels[i][channel] *= std::max(albedo[i][channel], albedo[i].a);
 		}
 		return pixels;
 	}
 
 	std::vector<unsigned char> PathTracerPipeline::readSurfaceMask() const
 	{
-		if (!m_historyValid) throw std::logic_error("Render a frame before reading its surface mask.");
+		if (!m_historyValid && !(m_geometryPreview && m_frameCounter > 0))
+			throw std::logic_error("Render a frame before reading its surface mask.");
 		std::vector<glm::vec4> normals(size_t(m_config.renderWidth) * m_config.renderHeight);
 		glGetTextureImage(m_primaryNormal.id, 0, GL_RGBA, GL_FLOAT,
 			static_cast<GLsizei>(normals.size() * sizeof(glm::vec4)), normals.data());
@@ -308,38 +389,146 @@ namespace renderer
 		return mask;
 	}
 
-	void PathTracerPipeline::generateSdf3DTexture(int sceneIndex, int bakeMode, int resolution, float worldSize, const glm::vec3& worldOffset)
+	static std::string resolveSdfModelPath(const std::string& modelPath)
 	{
-		if (sceneIndex < 0) return;
-		if (sceneIndex >= static_cast<int>(m_scene3DTextures.size()))
+		if (modelPath.empty())
 		{
-			m_scene3DTextures.resize(sceneIndex + 1);
+			return "";
+		}
+		if (std::filesystem::exists(modelPath))
+		{
+			return modelPath;
+		}
+#ifdef ASSETS_PATH
+		const std::string assetsDir = ASSETS_PATH;
+		const std::string directPath = assetsDir + "/" + modelPath;
+		if (std::filesystem::exists(directPath))
+		{
+			return directPath;
+		}
+		if (modelPath.rfind("assets/", 0) == 0)
+		{
+			const std::string strippedPath = assetsDir + "/" + modelPath.substr(7);
+			if (std::filesystem::exists(strippedPath))
+			{
+				return strippedPath;
+			}
+		}
+#endif
+		return modelPath;
+	}
+
+	void PathTracerPipeline::loadSdfModel(const std::string& resolvedPath)
+	{
+		if (resolvedPath.empty())
+		{
+			m_sdfModel = Model();
+			m_loadedSdfModelPath.clear();
+		}
+		else if (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid())
+		{
+			Model loadedModel;
+			if (loadedModel.loadGLTF(resolvedPath))
+			{
+				m_sdfModel = std::move(loadedModel);
+				m_loadedSdfModelPath = resolvedPath;
+			}
+			else
+			{
+				m_sdfModel = Model();
+				m_loadedSdfModelPath.clear();
+				std::cerr << "PathTracerPipeline: Failed to load SDF mesh: " << resolvedPath << std::endl;
+			}
+		}
+	}
+
+	void PathTracerPipeline::generateSdf3DTexture(
+		int sceneIndex,
+		SdfMethod method,
+		JfaVariant jfaVariant,
+		SdfFormat format,
+		int resolution,
+		float worldSize,
+		const glm::vec3& worldOffset,
+		const std::string& modelPath,
+		bool autoFit)
+	{
+		if (sceneIndex < 0)
+		{
+			return;
+		}
+		if (sceneIndex >= static_cast<int>(m_sceneVolumes.size()))
+		{
+			m_sceneVolumes.resize(sceneIndex + 1);
 		}
 
-		int res = std::max(resolution, 8);
-		auto& tex = m_scene3DTextures[sceneIndex];
-		if (tex.id == 0 || tex.getWidth() != res || tex.getHeight() != res || tex.getDepth() != res)
+		const std::string resolvedPath = resolveSdfModelPath(modelPath);
+		loadSdfModel(resolvedPath);
+
+		const int res = std::max(resolution, 8);
+		SdfGenerationParams params{};
+		params.method = method;
+		params.jfaVariant = jfaVariant;
+		params.format = format;
+		params.resolution = res;
+		params.worldSize = worldSize;
+		params.worldOffset = worldOffset;
+		params.cameraViewProj = m_lastCameraMatrix;
+		params.cameraViewportWidth = static_cast<int>(m_config.renderWidth);
+		params.cameraViewportHeight = static_cast<int>(m_config.renderHeight);
+		params.accumulateSeeds = m_config.accumulateCameraSdfSeeds;
+		params.resetAccumulatedSeeds = m_resetCameraSeedsRequested;
+		params.unsignedDistance = m_config.unsignedMeshDistance;
+		m_resetCameraSeedsRequested = false;
+		if (autoFit && m_sdfModel.isValid())
 		{
-			tex.allocate(res, res, res, GL_R32F);
+			params.modelTransform = m_sdfModel.computeFitTransform(worldSize, worldOffset, 0.15f);
+		}
+		else
+		{
+			params.modelTransform = glm::translate(glm::mat4(1.0f), worldOffset);
 		}
 
-		m_sdfComputeShader.use();
-		tex.bindImage(0, GL_WRITE_ONLY);
+		MeshVolume& volume = m_sceneVolumes[sceneIndex];
+		m_lastSdfStats = m_sdfGenerator.generate(m_sdfModel, params, volume.distance);
+		if (m_config.collectGpuTimings)
+		{
+			m_pendingSdfBuildMs += m_lastSdfStats.totalGpuMs;
+		}
 
-		m_sdfComputeShader.setUniform("u_resolution", glm::ivec3(res, res, res));
-		m_sdfComputeShader.setUniform("u_worldSize", worldSize);
-		m_sdfComputeShader.setUniform("u_worldOffset", worldOffset);
-		m_sdfComputeShader.setUniform("u_bakeMode", bakeMode);
-
-		GLuint groups = static_cast<GLuint>((res + 7) / 8);
-		m_sdfComputeShader.dispatch(groups, groups, groups);
-		m_sdfComputeShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT);
+		if (m_referenceSdfTexture.id != 0 && !m_config.realtimeSdfUpdate)
+		{
+			const bool matchesRef = (m_refResolution == res
+				&& m_refWorldSize == worldSize
+				&& m_refWorldOffset == worldOffset
+				&& m_refModelPath == resolvedPath
+				&& m_refAutoFit == autoFit
+				&& m_refUnsignedDistance == params.unsignedDistance);
+			if (matchesRef)
+			{
+				m_sdfGenerator.computeErrorMetrics(m_sceneVolumes[sceneIndex].distance, m_referenceSdfTexture, m_lastSdfStats);
+			}
+			else
+			{
+				m_referenceSdfTexture.dispose();
+				m_refResolution = 0;
+				m_lastSdfStats.hasReferenceComparison = false;
+			}
+		}
 	}
 
 	void PathTracerPipeline::generateSdf3DTexture(int sceneIndex)
 	{
-		generateSdf3DTexture(sceneIndex, m_config.sdfBakeMode, m_config.sdfTextureResolution,
-							m_config.sdfTextureWorldSize, m_config.sdfTextureOffset);
+		generateSdf3DTexture(
+			sceneIndex,
+			m_config.sdfMethod,
+			m_config.jfaVariant,
+			m_config.sdfFormat,
+			m_config.sdfTextureResolution,
+			m_config.sdfTextureWorldSize,
+			m_config.sdfTextureOffset,
+			m_config.sdfModelPath,
+			m_config.autoFitSdfMesh);
 	}
 
 	void PathTracerPipeline::generateSdf3DTexture()
@@ -347,9 +536,287 @@ namespace renderer
 		generateSdf3DTexture(m_currentSceneIndex);
 	}
 
+	void PathTracerPipeline::clearAccumulatedSdfSeeds()
+	{
+		m_sdfGenerator.clearPersistentSeeds();
+		m_resetCameraSeedsRequested = true;
+	}
+
+	void PathTracerPipeline::runReferenceComparison()
+	{
+		if (m_currentSceneIndex < 0)
+		{
+			return;
+		}
+		if (m_currentSceneIndex >= static_cast<int>(m_sceneVolumes.size()))
+		{
+			m_sceneVolumes.resize(m_currentSceneIndex + 1);
+		}
+		if (m_sceneVolumes[m_currentSceneIndex].distance.id == 0)
+		{
+			generateSdf3DTexture(m_currentSceneIndex);
+		}
+
+		const std::string resolvedPath = resolveSdfModelPath(m_config.sdfModelPath);
+		if (!resolvedPath.empty() && (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid()))
+		{
+			Model loadedModel;
+			if (loadedModel.loadGLTF(resolvedPath))
+			{
+				m_sdfModel = std::move(loadedModel);
+				m_loadedSdfModelPath = resolvedPath;
+			}
+		}
+
+		const int res = std::max(m_config.sdfTextureResolution, 8);
+		SdfGenerationParams refParams{};
+		refParams.method = SdfMethod::ExactBaseline;
+		refParams.jfaVariant = JfaVariant::Standard;
+		refParams.format = SdfFormat::R32F;
+		refParams.resolution = res;
+		refParams.worldSize = m_config.sdfTextureWorldSize;
+		refParams.worldOffset = m_config.sdfTextureOffset;
+		refParams.unsignedDistance = m_config.unsignedMeshDistance;
+		if (m_config.autoFitSdfMesh && m_sdfModel.isValid())
+		{
+			refParams.modelTransform = m_sdfModel.computeFitTransform(m_config.sdfTextureWorldSize, m_config.sdfTextureOffset, 0.15f);
+		}
+		else
+		{
+			refParams.modelTransform = glm::translate(glm::mat4(1.0f), m_config.sdfTextureOffset);
+		}
+
+		m_sdfGenerator.generate(m_sdfModel, refParams, m_referenceSdfTexture);
+		m_refResolution = res;
+		m_refWorldSize = m_config.sdfTextureWorldSize;
+		m_refWorldOffset = m_config.sdfTextureOffset;
+		m_refModelPath = resolvedPath;
+		m_refAutoFit = m_config.autoFitSdfMesh;
+		m_refUnsignedDistance = refParams.unsignedDistance;
+
+		m_sdfGenerator.computeErrorMetrics(m_sceneVolumes[m_currentSceneIndex].distance, m_referenceSdfTexture, m_lastSdfStats);
+	}
+
+	PathTracerPipeline::FrameGpuQueries* PathTracerPipeline::beginFrameGpuTiming()
+	{
+		const float sdfBuildMs = std::exchange(m_pendingSdfBuildMs, 0.0f);
+
+		// Read completed frames in order. Leave pending queries on the GPU.
+		while (m_pendingGpuTimings > 0)
+		{
+			const auto& queries = m_gpuQueries[m_nextGpuTimingResult];
+			GLint ready = GL_FALSE;
+			glGetQueryObjectiv(queries.timestamps[FrameGpuQueries::RenderEnd], GL_QUERY_RESULT_AVAILABLE, &ready);
+			if (!ready)
+			{
+				break;
+			}
+
+			auto elapsedMs = [&](FrameGpuQueries::Timestamp start, FrameGpuQueries::Timestamp end) {
+				GLuint64 startNs = 0;
+				GLuint64 endNs = 0;
+				glGetQueryObjectui64v(queries.timestamps[start], GL_QUERY_RESULT, &startNs);
+				glGetQueryObjectui64v(queries.timestamps[end], GL_QUERY_RESULT, &endNs);
+				return static_cast<float>(endNs - startNs) / 1000000.0f;
+			};
+
+			FrameGpuTimings result;
+			result.sdfBuildMs = queries.sdfBuildMs;
+			result.renderMs = elapsedMs(FrameGpuQueries::RenderStart, FrameGpuQueries::RenderEnd);
+			if (queries.builtDynamicField)
+			{
+				float dynamicFieldMs = elapsedMs(FrameGpuQueries::DynamicFieldStart, FrameGpuQueries::DynamicFieldEnd);
+				result.sdfBuildMs += dynamicFieldMs;
+				result.renderMs -= dynamicFieldMs;
+			}
+			if (queries.capturedDynamicStages)
+			{
+				result.hasDynamicBreakdown = true;
+				result.dynamicClearMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicClearEnd);
+				result.dynamicSplatMs = elapsedMs(FrameGpuQueries::DynamicClearEnd, FrameGpuQueries::DynamicSplatEnd);
+				result.dynamicResolveMs = elapsedMs(FrameGpuQueries::DynamicSplatEnd, FrameGpuQueries::DynamicSeedEnd);
+				result.dynamicSeedMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicSeedEnd);
+				result.dynamicFloodMs = elapsedMs(FrameGpuQueries::DynamicSeedEnd, FrameGpuQueries::DynamicFloodEnd);
+				result.dynamicFinalizeMs = elapsedMs(FrameGpuQueries::DynamicFloodEnd, FrameGpuQueries::DynamicFinalizeEnd);
+			}
+			if (queries.traced)
+			{
+				result.pathTraceMs = elapsedMs(FrameGpuQueries::TraceStart, FrameGpuQueries::TraceEnd);
+			}
+			m_frameGpuTimings = result;
+			m_nextGpuTimingResult = (m_nextGpuTimingResult + 1) % m_gpuQueries.size();
+			--m_pendingGpuTimings;
+		}
+
+		if (m_pendingGpuTimings == m_gpuQueries.size())
+		{
+			return nullptr;
+		}
+
+		auto& queries = m_gpuQueries[(m_nextGpuTimingResult + m_pendingGpuTimings) % m_gpuQueries.size()];
+		if (queries.timestamps.front() == 0)
+		{
+			glGenQueries(FrameGpuQueries::Count, queries.timestamps.data());
+		}
+		queries.sdfBuildMs = sdfBuildMs;
+		queries.traced = false;
+		queries.builtDynamicField = false;
+		queries.capturedDynamicStages = false;
+		glQueryCounter(queries.timestamps[FrameGpuQueries::RenderStart], GL_TIMESTAMP);
+		++m_pendingGpuTimings;
+		return &queries;
+	}
+
+	void PathTracerPipeline::restartDynamicExperiment()
+	{
+		m_dynamicTime = 0.0;
+		m_lastDynamicTime.reset();
+		clearDynamicCapture();
+	}
+
+	void PathTracerPipeline::updateDynamicPose(double time)
+	{
+		if (m_previousDynamicObject != m_config.dynamicObject)
+		{
+			restartDynamicExperiment();
+			m_previousDynamicObject = m_config.dynamicObject;
+		}
+		glm::vec3 center(0.0f, 2.0f, 0.0f);
+		glm::mat3 rotation(1.0f);
+		if (m_config.dynamicObject == DynamicObject::MovingMesh)
+		{
+			if (m_lastDynamicTime && !m_config.pauseDynamicObject)
+				m_dynamicTime += std::max(0.0, time - *m_lastDynamicTime);
+			m_lastDynamicTime = time;
+			const float phase = 0.5f * static_cast<float>(m_dynamicTime);
+			center.x = 1.5f + 4.0f * std::sin(phase);
+			// The base mesh faces -X; rotate 180 degrees to face +X while moving right, turning smoothly at reversals.
+			const float turnBlend = glm::smoothstep(-0.20f, 0.20f, std::cos(phase));
+			const float yaw = glm::radians(180.0f) * turnBlend;
+			rotation = glm::mat3(glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+		}
+		m_dynamicCenter = center;
+		m_dynamicRotation = rotation;
+	}
+
+	void PathTracerPipeline::buildDynamicReference()
+	{
+		const int resolution = clampedDynamicResolution(m_config.dynamicResolution);
+		const float gridSize = clampedDynamicGridSize(m_config.dynamicGridSize);
+		if (m_dynamicReference.id
+			&& m_dynamicReferenceResolution == resolution
+			&& m_dynamicReferenceGridSize == gridSize)
+			return;
+		SdfGenerationParams params;
+		params.method = SdfMethod::ExactBaseline;
+		params.unsignedDistance = false;
+		params.resolution = resolution;
+		params.worldSize = gridSize;
+		params.worldOffset = glm::vec3(0.0f);
+		params.modelTransform = m_dynamicMeshTransform;
+		m_sdfGenerator.generate(m_dynamicModel, params, m_dynamicReference);
+		m_dynamicReferenceResolution = resolution;
+		m_dynamicReferenceGridSize = gridSize;
+	}
+
+	void PathTracerPipeline::drawStaticModel(const Camera& camera, bool writeSurface)
+	{
+		glColorMask(writeSurface, writeSurface, writeSurface, writeSurface);
+		glDisable(GL_CULL_FACE);
+		m_gbufferShader.use();
+		m_gbufferShader.setUniform("u_camMatrix", camera.cameraMatrix);
+		const auto transform = m_config.autoFitSdfMesh
+			? m_sdfModel.computeFitTransform(m_config.sdfTextureWorldSize, m_config.sdfTextureOffset, 0.15f)
+			: glm::translate(glm::mat4(1.0f), m_config.sdfTextureOffset);
+		if (writeSurface) m_sdfModel.drawWithMaterials(m_gbufferShader, transform, m_config.sdfTextureMaterialId);
+		else m_sdfModel.draw(m_gbufferShader, transform, m_config.sdfTextureMaterialId);
+		glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+		glEnable(GL_CULL_FACE);
+	}
+
+	void PathTracerPipeline::drawDynamicObject(const Camera& camera, double time)
+	{
+		glDisable(GL_CULL_FACE);
+		if (m_config.dynamicObject == DynamicObject::MovingMesh)
+		{
+			m_gbufferShader.use();
+			m_gbufferShader.setUniform("u_camMatrix", camera.cameraMatrix);
+			const glm::mat4 pose = glm::translate(glm::mat4(1.0f), m_dynamicCenter) * glm::mat4(m_dynamicRotation);
+			const auto transform = pose * m_dynamicMeshTransform;
+			if (m_config.showTexturedMeshes) m_dynamicModel.drawWithMaterials(m_gbufferShader, transform, 15);
+			else m_dynamicModel.draw(m_gbufferShader, transform, 15);
+		}
+		else
+		{
+			m_boxShader.use();
+			m_boxShader.setUniform("u_camMatrix", camera.cameraMatrix);
+			m_boxShader.setUniform("u_time", m_config.fixedBoxPose ? 0.0f : static_cast<float>(time));
+			m_boxShader.setUniform("u_thickness", 0.001f * m_config.boxThicknessMm);
+			m_boxShader.setUniform("u_materialIndex", 15);
+			glBindVertexArray(m_proceduralVao);
+			glDrawArrays(GL_TRIANGLES, 0, 6 * 6);
+			glBindVertexArray(0);
+		}
+		glEnable(GL_CULL_FACE);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+	}
+
+	void PathTracerPipeline::drawVolumeBounds()
+	{
+		if (!m_config.showVolumeBounds) return;
+		m_boundsShader.use();
+		m_boundsShader.setUniform("u_viewProjection", m_lastCameraMatrix);
+		glBindVertexArray(m_proceduralVao);
+		auto draw = [&](const glm::vec3& center, const glm::mat3& rotation, float size, const glm::vec3& color) {
+			m_boundsShader.setUniform("u_center", center);
+			m_boundsShader.setUniform("u_rotation", rotation);
+			m_boundsShader.setUniform("u_size", size);
+			m_boundsShader.setUniform("u_color", color);
+			glDrawArrays(GL_LINES, 0, 8 * 3 * 2);
+		};
+		if (m_config.enableSdf3DTexture)
+			draw(m_config.sdfTextureOffset, glm::mat3(1.0f),
+				m_config.sdfTextureWorldSize, glm::vec3(0, 0.85f, 1));
+		if (m_hasDynamicField)
+			draw(m_dynamicCenter, m_dynamicRotation, clampedDynamicGridSize(m_config.dynamicGridSize), glm::vec3(1, 0.35f, 0.85f));
+		glBindVertexArray(0);
+	}
+
+	void PathTracerPipeline::buildDynamicField(const AsyncStageTimestamps* stageTimestamps)
+	{
+		if (!m_dynamicDistance.id)
+			m_dynamicSdfGenerator.init(m_shadersRoot);
+
+		SdfGenerationParams params;
+		params.resolution = clampedDynamicResolution(m_config.dynamicResolution);
+		params.worldSize = clampedDynamicGridSize(m_config.dynamicGridSize);
+		params.worldOffset = glm::vec3(0);
+		params.unsignedDistance = false;
+		params.shellHalfThicknessVoxels = 0.9f;
+		params.jfaVariant = JfaVariant::JfaPlus1;
+		params.accumulateSeeds = m_config.dynamicObject == DynamicObject::MovingMesh;
+		params.resetAccumulatedSeeds = m_clearDynamicSeeds;
+		const CameraSurfaceCapture capture{m_gbufferWorldPos, m_gbufferNormal, m_depthTexture,
+			m_gbufferMaterial, 15, m_dynamicCenter, glm::transpose(m_dynamicRotation)};
+		m_dynamicSdfGenerator.generateFromCapture(capture, params, m_dynamicDistance, stageTimestamps);
+		m_clearDynamicSeeds = false;
+	}
+
 	void PathTracerPipeline::render(const Camera& camera, double time, const SceneDefinition& scene, int displayWidth, int displayHeight)
 	{
 		m_noiseFrameCounter = (m_noiseFrameCounter + 1) & 63;
+
+		const bool geometryPreview = m_config.geometryPreview;
+		const bool usePrimary = geometryPreview || m_config.enableDenoising;
+		const bool demodulateAlbedo = m_config.demodulateAlbedo && !geometryPreview;
+		if (geometryPreview != m_geometryPreview)
+		{
+			if (geometryPreview)
+				m_sdfShader.addDefine("GEOMETRY_PREVIEW");
+			else
+				m_sdfShader.removeDefine("GEOMETRY_PREVIEW");
+			m_geometryPreview = geometryPreview;
+		}
 
 		// Detect shader changes before the current frame uses history.
 		bool shaderChanged = m_sdfShader.hasRecompiled();
@@ -358,6 +825,17 @@ namespace renderer
 		{
 			resetAccumulation(true);
 		}
+
+		m_lastCameraMatrix = camera.cameraMatrix;
+		if ((m_config.enableSdf3DTexture || m_config.enableSliceInspector)
+			&& m_currentSceneIndex >= 0
+			&& m_currentSceneIndex < static_cast<int>(m_sceneVolumes.size())
+			&& (m_sceneVolumes[m_currentSceneIndex].distance.id == 0 || m_config.realtimeSdfUpdate))
+		{
+			generateSdf3DTexture(m_currentSceneIndex);
+		}
+
+		auto* queries = m_config.collectGpuTimings ? beginFrameGpuTiming() : nullptr;
 
 		bool cameraMoved = (m_oldCameraView != camera.view || m_prevCameraMatrix != camera.cameraMatrix);
 		if (cameraMoved)
@@ -397,48 +875,91 @@ namespace renderer
 		glEnable(GL_CULL_FACE);
 		glCullFace(GL_BACK);
 
-		if (scene.renderMonkeyMesh && m_monkeyModel.isValid())
-		{
-			m_gbufferShader.use();
-			m_gbufferShader.setUniform("u_camMatrix", camera.cameraMatrix);
-			m_monkeyModel.draw(m_gbufferShader, scene.monkeyTransform, scene.monkeyMaterialIndex);
-
-			// Back-depth slab pass
-			m_backDepthFbo.bind();
-			const GLenum noneBuff[1] = { GL_NONE };
-			glDrawBuffers(1, noneBuff);
-			glReadBuffer(GL_NONE);
-
-			glClearDepth(0.0f);
-			glClear(GL_DEPTH_BUFFER_BIT);
-
-			glDepthFunc(GL_GREATER);
-			glCullFace(GL_FRONT);
-
-			m_gbufferShader.use();
-			m_monkeyModel.draw(m_gbufferShader, scene.monkeyTransform, scene.monkeyMaterialIndex);
-
-			glCullFace(GL_BACK);
-			glDepthFunc(GL_LESS);
-			glClearDepth(1.0f);
-		}
-		else
-		{
-			// Clear back-depth when no mesh is rendered
-			m_backDepthFbo.bind();
-			glClearDepth(1.0f);
-			glClear(GL_DEPTH_BUFFER_BIT);
-		}
-
 		// -------------------------------------------------------------
 		// 2. Primary Path Tracing Pass
 		// -------------------------------------------------------------
-		bool shouldRaymarch = m_config.enableDenoising || (m_frameCounter < m_config.maxAccumulationFrames);
+		const bool meshView = m_config.showTexturedMeshes;
+		if (meshView != m_previousMeshView)
+		{
+			resetAccumulation(true);
+			m_previousMeshView = meshView;
+		}
+		if (meshView && m_sdfModel.isValid())
+			drawStaticModel(camera, true);
+		const bool useDynamicMesh = m_config.dynamicObject == DynamicObject::MovingMesh;
+		m_hasDynamicField = scene.hasDynamicObject && (!useDynamicMesh || m_dynamicModel.isValid());
+		const bool useReference = m_hasDynamicField && useDynamicMesh && m_config.useDynamicReference;
+		const glm::vec3 previousCenter = m_dynamicCenter;
+		const glm::mat3 previousRotation = m_dynamicRotation;
+		if (m_hasDynamicField)
+		{
+			const int dynamicRes = clampedDynamicResolution(m_config.dynamicResolution);
+			const float dynamicSize = clampedDynamicGridSize(m_config.dynamicGridSize);
+			if (dynamicRes != m_builtDynamicResolution || dynamicSize != m_builtDynamicGridSize)
+			{
+				if (m_builtDynamicResolution != 0)
+				{
+					m_clearDynamicSeeds = true;
+					resetAccumulation(true);
+				}
+				m_builtDynamicResolution = dynamicRes;
+				m_builtDynamicGridSize = dynamicSize;
+			}
+			updateDynamicPose(time);
+			const bool inView = gridInView(camera.cameraMatrix, m_dynamicCenter, m_dynamicRotation, dynamicSize);
+			if (inView)
+			{
+				if (!meshView && m_config.enableSdf3DTexture && m_sdfModel.isValid())
+					drawStaticModel(camera, false);
+				drawDynamicObject(camera, time);
+			}
+			if (m_clearDynamicSeeds || useReference != m_previousDynamicReference)
+				resetAccumulation(true);
+			m_previousDynamicReference = useReference;
+			const bool referenceStale = useReference
+				&& (!m_dynamicReference.id
+					|| m_dynamicReferenceResolution != dynamicRes
+					|| m_dynamicReferenceGridSize != dynamicSize);
+			const bool updateCapture = inView || m_clearDynamicSeeds || !useDynamicMesh;
+			if (updateCapture || referenceStale)
+			{
+				if (queries)
+				{
+					queries->builtDynamicField = true;
+					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldStart], GL_TIMESTAMP);
+				}
+				if (updateCapture)
+				{
+					if (queries)
+					{
+						queries->capturedDynamicStages = true;
+						const AsyncStageTimestamps stageTimestamps{
+							queries->timestamps[FrameGpuQueries::DynamicCaptureStart],
+							queries->timestamps[FrameGpuQueries::DynamicClearEnd],
+							queries->timestamps[FrameGpuQueries::DynamicSplatEnd],
+							queries->timestamps[FrameGpuQueries::DynamicSeedEnd],
+							queries->timestamps[FrameGpuQueries::DynamicFloodEnd],
+							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd]
+						};
+						buildDynamicField(&stageTimestamps);
+					}
+					else
+					{
+						buildDynamicField();
+					}
+				}
+				if (useReference) buildDynamicReference();
+				if (queries)
+					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldEnd], GL_TIMESTAMP);
+			}
+			if (!usePrimary) m_frameCounter = 0;
+		}
+		bool shouldRaymarch = usePrimary || (m_frameCounter < m_config.maxAccumulationFrames);
 
 		if (shouldRaymarch)
 		{
 			int prevAccumIdx = m_accumIdx;
-			if (!m_config.enableDenoising)
+			if (!usePrimary)
 			{
 				m_accumIdx = (m_accumIdx + 1) % 2;
 				m_accumFbo[m_accumIdx].bind();
@@ -464,24 +985,34 @@ namespace renderer
 
 			float shaderFov = 1.0f / std::tan(glm::radians(camera.fov) * 0.5f);
 			m_sdfShader.setUniform("u_camMatrix", camera.view);
-			m_sdfShader.setUniform("u_viewProjection", camera.cameraMatrix);
 			m_sdfShader.setUniform("u_fov", shaderFov);
 			m_sdfShader.setUniform("u_time", static_cast<float>(time));
 			m_sdfShader.setUniform("u_resolution", glm::vec2(m_config.renderWidth, m_config.renderHeight));
 			m_sdfShader.setUniform("u_near", camera.nearPlane);
 			m_sdfShader.setUniform("u_far", camera.farPlane);
+			m_sdfShader.setUniform("u_meshView", meshView ? 1 : 0);
+			m_sdfShader.setUniform("u_hasDynamicField", m_hasDynamicField ? 1 : 0);
+			if (m_hasDynamicField)
+			{
+				setDynamicBounds(m_sdfShader, m_dynamicCenter, m_dynamicRotation, clampedDynamicGridSize(m_config.dynamicGridSize));
+				const Texture3D& field = useReference ? m_dynamicReference : m_dynamicDistance;
+				field.bind(10);
+				m_dynamicDistance.bind(11);
+			}
 			m_sdfShader.setUniform("u_frameCounter", m_frameCounter);
 			m_sdfShader.setUniform("u_rayBounces", m_config.rayBounces);
 			m_sdfShader.setUniform("u_contrast", m_config.contrast);
-			m_sdfShader.setUniform("u_enableDenoising", m_config.enableDenoising ? 1 : 0);
-			m_sdfShader.setUniform("u_demodulateAlbedo", m_config.demodulateAlbedo ? 1 : 0);
-			m_sdfShader.setUniform("u_enableMeshShadows", m_config.enableMeshShadows ? 1 : 0);
+			m_sdfShader.setUniform("u_enableDenoising", usePrimary ? 1 : 0);
+			m_sdfShader.setUniform("u_demodulateAlbedo", demodulateAlbedo ? 1 : 0);
 
 			// 3D SDF Texture Parameters
 			m_sdfShader.setUniform("u_enableSdf3DTexture", m_config.enableSdf3DTexture ? 1 : 0);
 			m_sdfShader.setUniform("u_sdfTextureWorldSize", m_config.sdfTextureWorldSize);
 			m_sdfShader.setUniform("u_sdfTextureOffset", m_config.sdfTextureOffset);
 			m_sdfShader.setUniform("u_sdfTextureMaterialId", m_config.sdfTextureMaterialId);
+			m_sdfShader.setUniform("u_unsignedMeshDistance", m_config.unsignedMeshDistance ? 1 : 0);
+			m_sdfShader.setUniform("u_approximateMeshDistance",
+				(m_config.sdfMethod != SdfMethod::ExactBaseline || m_config.unsignedMeshDistance) ? 1 : 0);
 
 			// Materials
 			for (int i = 0; i < 16; ++i)
@@ -530,9 +1061,10 @@ namespace renderer
 			m_depthTexture.bind(1);
 
 			m_sdfShader.setUniform("t_sdfTexture3D", 2);
-			if (m_currentSceneIndex >= 0 && m_currentSceneIndex < static_cast<int>(m_scene3DTextures.size()))
+			if (m_currentSceneIndex >= 0 && m_currentSceneIndex < static_cast<int>(m_sceneVolumes.size()))
 			{
-				m_scene3DTextures[m_currentSceneIndex].bind(2);
+				const MeshVolume& volume = m_sceneVolumes[m_currentSceneIndex];
+				volume.distance.bind(2);
 			}
 
 			m_sdfShader.setUniform("t_gbufferAlbedo", 3);
@@ -547,9 +1079,6 @@ namespace renderer
 			m_sdfShader.setUniform("t_gbufferMaterial", 6);
 			m_gbufferMaterial.bind(6);
 
-			m_sdfShader.setUniform("t_gbufferBackDepth", 7);
-			m_backDepthTexture.bind(7);
-
 			m_sdfShader.setUniform("u_enableBlueNoise", (m_config.enableBlueNoise && m_blueNoiseAvailable) ? 1 : 0);
 			m_sdfShader.setUniform("u_noiseFrameIndex", m_noiseFrameCounter);
 			m_sdfShader.setUniform("u_samplingSeed", m_samplingSeed);
@@ -561,16 +1090,25 @@ namespace renderer
 			m_stbnTexture1.bind(9);
 
 			glDisable(GL_DEPTH_TEST);
+			if (queries)
+			{
+				glQueryCounter(queries->timestamps[FrameGpuQueries::TraceStart], GL_TIMESTAMP);
+			}
 			m_quad.draw();
+			if (queries)
+			{
+				glQueryCounter(queries->timestamps[FrameGpuQueries::TraceEnd], GL_TIMESTAMP);
+				queries->traced = true;
+			}
 			glEnable(GL_DEPTH_TEST);
 		}
 
 		// -------------------------------------------------------------
 		// 3. SVGF Denoising Pipeline
 		// -------------------------------------------------------------
-		const Texture* finalFilteredTexture = nullptr;
+		const Texture* finalFilteredTexture = geometryPreview ? &m_primaryIllum : nullptr;
 
-		if (m_config.enableDenoising)
+		if (m_config.enableDenoising && !geometryPreview)
 		{
 			int prevTempIdx = (m_temporalIdx + 1) % 2;
 
@@ -594,8 +1132,21 @@ namespace renderer
 			float maxHistory = std::max(float(std::max(m_config.maxHistoryFrames, 1)),
 				std::ceil(1.0f / std::max(m_config.temporalAlpha, 1e-3f)));
 			m_temporalShader.setUniform("u_maxHistory", maxHistory);
+			const bool dynamicMoved = m_hasDynamicField
+				&& (m_dynamicCenter != previousCenter || m_dynamicRotation != previousRotation);
+			glm::mat4 dynamicPrevFromCurr(1.0f);
+			if (dynamicMoved)
+			{
+				const glm::mat4 prevPose = glm::translate(glm::mat4(1.0f), previousCenter) * glm::mat4(previousRotation);
+				const glm::mat4 invCurrPose = glm::mat4(glm::transpose(m_dynamicRotation))
+					* glm::translate(glm::mat4(1.0f), -m_dynamicCenter);
+				dynamicPrevFromCurr = prevPose * invCurrPose;
+			}
+			m_temporalShader.setUniform("u_dynamicPrevFromCurr", dynamicPrevFromCurr);
+			m_temporalShader.setUniform("u_dynamicMoved", dynamicMoved ? 1 : 0);
+			m_temporalShader.setUniform("u_rejectDynamic", m_hasDynamicField && !useDynamicMesh && !m_config.fixedBoxPose ? 1 : 0);
 			m_temporalShader.setUniform("u_cameraMoved", cameraMoved ? 1 : 0);
-			m_temporalShader.setUniform("u_historyFixFrames", float(std::max(m_config.historyFixFrames, 0)));
+			m_temporalShader.setUniform("u_historyFixFrames", m_config.atrousIterations > 0 ? float(std::max(m_config.historyFixFrames, 0)) : 0.0f);
 
 			// Current frame inputs
 			m_temporalShader.setUniform("t_currIllum", 0);
@@ -609,7 +1160,7 @@ namespace renderer
 
 			// Previous history inputs
 			m_temporalShader.setUniform("t_prevIllum", 4);
-			m_filteredHistory.bind(4);
+			m_temporalIllum[prevTempIdx].bind(4);
 
 			m_temporalShader.setUniform("t_prevMoments", 5);
 			m_temporalMoments[prevTempIdx].bind(5);
@@ -624,7 +1175,7 @@ namespace renderer
 			m_quad.draw();
 			glEnable(GL_DEPTH_TEST);
 
-			// --- Pass 3.2: Multi-Scale À-Trous Wavelet Filter Passes ---
+			// --- Pass 3.2: Multi-Scale A-Trous Wavelet Filter Passes ---
 			finalFilteredTexture = &m_temporalIllum[m_temporalIdx];
 
 			int iterations = std::clamp(m_config.atrousIterations, 0, 5);
@@ -668,6 +1219,9 @@ namespace renderer
 
 				m_atrousShader.setUniform("t_moments", 3);
 				m_temporalMoments[m_temporalIdx].bind(3);
+				m_atrousShader.setUniform("t_albedo", 4);
+				m_primaryAlbedo.bind(4);
+				m_atrousShader.setUniform("u_demodulateAlbedo", demodulateAlbedo ? 1 : 0);
 				m_atrousShader.setUniform("u_alpha", m_config.temporalAlpha);
 				m_atrousShader.setUniform("u_maxRadiusScale", m_config.maxFilterRadiusScale);
 
@@ -684,10 +1238,6 @@ namespace renderer
 					finalFilteredTexture = &m_atrousPongTexture;
 				}
 			}
-			// Keep the unfiltered temporal result as history. Spatial blur must not feed back.
-			glCopyImageSubData(m_temporalIllum[m_temporalIdx].id, GL_TEXTURE_2D, 0, 0, 0, 0,
-				m_filteredHistory.id, GL_TEXTURE_2D, 0, 0, 0, 0,
-				m_config.renderWidth, m_config.renderHeight, 1);
 			m_historyValid = true;
 		}
 		else
@@ -704,12 +1254,34 @@ namespace renderer
 		glClear(GL_COLOR_BUFFER_BIT);
 
 		m_resolveShader.use();
-		m_resolveShader.setUniform("u_debugView", m_config.debugView);
-		m_resolveShader.setUniform("u_demodulateAlbedo", m_config.demodulateAlbedo ? 1 : 0);
+		m_resolveShader.setUniform("u_debugView", geometryPreview && m_config.debugView < 4 ? 0 : m_config.debugView);
+		m_resolveShader.setUniform("u_demodulateAlbedo", demodulateAlbedo ? 1 : 0);
 		m_resolveShader.setUniform("u_contrast", m_config.contrast);
-		m_resolveShader.setUniform("u_enableDenoising", m_config.enableDenoising ? 1 : 0);
+		m_resolveShader.setUniform("u_enableDenoising", usePrimary ? 1 : 0);
+		m_resolveShader.setUniform("u_enableSliceInspector", m_config.enableSliceInspector ? 1 : 0);
+		m_resolveShader.setUniform("u_sliceAxis", m_config.sliceAxis);
+		m_resolveShader.setUniform("u_slicePosition", m_config.slicePosition);
+		m_resolveShader.setUniform("u_sliceViewMode", m_config.sliceViewMode);
+		m_resolveShader.setUniform("u_sdfWorldSize", m_config.sdfTextureWorldSize);
+		m_resolveShader.setUniform("u_resolution", std::max(m_config.sdfTextureResolution, 8));
 
-		if (m_config.enableDenoising && finalFilteredTexture)
+		m_resolveShader.setUniform("t_sdfTexture3D", 4);
+		m_resolveShader.setUniform("t_refSdfTexture3D", 5);
+		if (m_currentSceneIndex >= 0 && m_currentSceneIndex < static_cast<int>(m_sceneVolumes.size())
+			&& m_sceneVolumes[m_currentSceneIndex].distance.id != 0)
+		{
+			m_sceneVolumes[m_currentSceneIndex].distance.bind(4);
+			if (m_referenceSdfTexture.id != 0)
+			{
+				m_referenceSdfTexture.bind(5);
+			}
+			else
+			{
+				m_sceneVolumes[m_currentSceneIndex].distance.bind(5);
+			}
+		}
+
+		if (finalFilteredTexture)
 		{
 			m_resolveShader.setUniform("t_filteredIllum", 0);
 			finalFilteredTexture->bind(0);
@@ -760,6 +1332,7 @@ namespace renderer
 
 		glDisable(GL_DEPTH_TEST);
 		m_quad.draw();
+		drawVolumeBounds();
 		glEnable(GL_DEPTH_TEST);
 
 		// -------------------------------------------------------------
@@ -783,6 +1356,10 @@ namespace renderer
 		glDisable(GL_DEPTH_TEST);
 		m_quad.draw();
 		glEnable(GL_DEPTH_TEST);
+		if (queries)
+		{
+			glQueryCounter(queries->timestamps[FrameGpuQueries::RenderEnd], GL_TIMESTAMP);
+		}
 
 		// Advance temporal state
 		m_temporalIdx = (m_temporalIdx + 1) % 2;
@@ -795,6 +1372,12 @@ namespace renderer
 
 	void PathTracerPipeline::saveScreenshot(const std::string& filename)
 	{
+		if (m_geometryPreview)
+		{
+			m_outputTexture.saveToDisk(filename);
+			return;
+		}
+
 		m_resolvedFbo.bind();
 		glViewport(0, 0, m_config.renderWidth, m_config.renderHeight);
 		glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
@@ -805,6 +1388,28 @@ namespace renderer
 		m_resolveShader.setUniform("u_demodulateAlbedo", m_config.demodulateAlbedo ? 1 : 0);
 		m_resolveShader.setUniform("u_contrast", m_config.contrast);
 		m_resolveShader.setUniform("u_enableDenoising", m_config.enableDenoising ? 1 : 0);
+		m_resolveShader.setUniform("u_enableSliceInspector", m_config.enableSliceInspector ? 1 : 0);
+		m_resolveShader.setUniform("u_sliceAxis", m_config.sliceAxis);
+		m_resolveShader.setUniform("u_slicePosition", m_config.slicePosition);
+		m_resolveShader.setUniform("u_sliceViewMode", m_config.sliceViewMode);
+		m_resolveShader.setUniform("u_sdfWorldSize", m_config.sdfTextureWorldSize);
+		m_resolveShader.setUniform("u_resolution", std::max(m_config.sdfTextureResolution, 8));
+
+		m_resolveShader.setUniform("t_sdfTexture3D", 4);
+		m_resolveShader.setUniform("t_refSdfTexture3D", 5);
+		if (m_currentSceneIndex >= 0 && m_currentSceneIndex < static_cast<int>(m_sceneVolumes.size())
+			&& m_sceneVolumes[m_currentSceneIndex].distance.id != 0)
+		{
+			m_sceneVolumes[m_currentSceneIndex].distance.bind(4);
+			if (m_referenceSdfTexture.id != 0)
+			{
+				m_referenceSdfTexture.bind(5);
+			}
+			else
+			{
+				m_sceneVolumes[m_currentSceneIndex].distance.bind(5);
+			}
+		}
 
 		if (m_config.enableDenoising)
 		{
@@ -871,6 +1476,7 @@ namespace renderer
 
 		glDisable(GL_DEPTH_TEST);
 		m_quad.draw();
+		drawVolumeBounds();
 		glEnable(GL_DEPTH_TEST);
 
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);

@@ -1,0 +1,70 @@
+En lo que respecta a la memoria, esta entrega significa la versión definitiva. Si se ha ido siguiendo el proceso escalonado a lo largo de las PECs 1-3, sólo queda redactar:
+
+Apartado 5, Implementación
+Apartado 6, Conclusiones y trabajo futuro
+Evidentemente, de cara a la entrega definitiva se pueden retocar apartados anteriores. También, es necesario dar los retoques finales formales, como elegir la licencia de vuestro trabajo, y añadir opcionalmente una dedicatoria y el apartado de agradecimientos.
+
+Por lo que respecta a la creación del producto en sí, a lo largo de esta PEC, disponéis de la posibilidad de realizar las mejoras finales de cara a la entrega definitiva. Debéis preparar un ejecutable (exe/zip, apk, etc. según la plataforma) donde se pueda probar la versión Gold Master (final) del videojuego. Ésta debe estar claramente visible dentro del repositorio GitHub donde ha ido trabajando, y el proceso de descarga e instalación debe ser trivial (mejor sólo descargar un zip y descomprimir los archivos, sin ningún instalador).
+
+Asignación de fecha y hora de la defensa
+
+Durante las fechas que se corresponden con esta PEC, uno de los representantes de la comisión evaluadora responsable del acto de defensa (virtual) de vuestro trabajo contactará con vosotros para escuchar vuestras preferencias de cara a asignar una fecha y hora (ver PEC 5 ). Es sumamente importante darle respuesta con la máxima celeridad.
+
+El objetivo de este intercambio es escuchar vuestras preferencias, y siempre que se pueda, se intentará tenerlas en cuenta. Pero hay que tener presente que el representante siempre tiene la última palabra, y es el estudiante quien debe adaptarse a él (como ocurre con las fechas de pruebas finales UOC, en general).
+
+Si no se recibe ninguna comunicación al respecto pasado un tiempo desde el inicio de la PEC 4, consultar con vuestro tutor.
+
+En este proceso, es necesario tener presente:
+
+La defensa solo puede llevarse a cabo dentro del rango de fechas asociadas a la PAC 5 (excepto el domingo). En ningún caso se podrá hacer una defensa más tarde de estas fechas, cualesquiera que sean las circunstancias.
+Una vez recibida la comunicación, es el estudiante quien tiene la responsabilidad de responder. El representante no tiene la obligación de hacer recordatorios, o insistir.
+En caso de no contestar en un margen razonable de tiempo, el representante será libre de asignar la fecha y hora que considere, bajo su criterio.
+Una vez acordada la fecha y se reciba la confirmación definitiva de asignación (por correo y vía vuestro Google Calendar UOC), no se puede garantizar un cambio de fecha y/o hora.
+Aspectos a considerar de cara a la entrega final
+
+Antes de poder realizar esta entrega, se debe tener el visto bueno del tutor/a, según considera que el trabajo hasta ahora se ha realizado correctamente y el TF se encuentra en un estado en garantías para poder superar la asignatura. En caso contrario, el tutor puede desaconsejar la entrega (sobre todo, para evitar realizar un trabajo innecesario en el sprint final). Recordar que el TF es una asignatura que sigue la evaluación continua, y para superarla es necesario haberlo llevado al día a lo largo de todo el semestre. La rúbrica ofrece una visión de cómo el tutor considera que se ha realizado el trabajo.
+
+Una vez todo está en orden, podéis preparar vuestra defensa pública del trabajo. Esta constará de dos vídeos que hay que entregar obligatoriamente:
+
+Por un lado, un breve “trailer” de su videojuego, de una duración de 1-2 minutos. El enfoque es como un anuncio publicitario o un pitch a un publisher. Un trailer es una herramienta de promoción importante de un videojuego, con el objetivo de intentar captar la atención de la audiencia y provocar el deseo de conseguirlo. Debe ser eminentemente visual y no debe depender de ninguna explicación hablada. No debéis aparecer ni vosotros ni vuestra voz en este tráiler. Se recomienda el uso de música o efectos sonoros como acompañamiento. En este caso, es necesario respetar los derechos de autor (usar música con licencia libre) y debe hacerse la atribución al autor (por ejemplo, con un breve texto al pie de la imagen al inicio del vídeo).
+
+En caso de incluir texto, éste debe estar en inglés, de acuerdo a la competencia CT2 especificada en el plan docente.
+
+Por otra parte, la presentación de defensa de vuestro TF es un vídeo con una presentación oral guiada con transparencias y gameplay, donde se explica el proceso de creación del juego y se destacan los detalles que creáis más importantes de vuestro trabajo. La mayor parte de la presentación debería estar dedicada a mostrar el juego en marcha y, en su caso, explicar sobre esta demostración los aspectos técnicos relevantes. Pensad en el formato de los vídeos de un “streamer” de videojuegos. Duración máxima, 15 minutos (muy importante). Éste es el planteamiento inicial, bastante formal, pero también se deja la puerta abierta a aproximaciones más creativas y/o teatrales.
+
+IMPORTANTE: El vídeo de la presentación debe estar grabado en tiempo real y de forma continua sin interrupciones. No se pueden realizar montajes a posteriori. Conceptualmente, el formato debe ser idéntico a cómo sería una presentación en persona y en directo delante de un tribunal. También, en el vídeo es necesario que en todo momento se vea al estudiante cómo presenta, por ejemplo, en una imagen superpuesta (nuevamente, piense en el formato “streamer/youtuber”).
+
+Se pueden utilizar herramientas como el propio o365 (tenéis licencias como alumnos de la UOC) que permiten grabar la cámara con las transparencias u otras herramientas, por ejemplo OBS, que es gratuito y opensource, que permite capturar diferentes partes de la pantalla y la cámara y hacer montajes en vivo, generando un archivo de vídeo.
+
+Finalmente, deberéis rellenar y firmar (se puede usar firma con certificado digital, o firma manuscrita escaneada) el documento de cesión de derechos también adjunto en este enunciado. Este documento sólo cede a la UOC permiso para mostrar vuestro tráiler, hacer demos del juego o mostrar grabaciones del gameplay. La propiedad intelectual y los derechos de explotación del trabajo son siempre 100% vuestros.
+
+Criterios de valoración
+La entrega de esta PEC es obligatoria y su nota supondrá la evaluación final de EC por parte del tutor del proyecto.
+
+Formato y fecha de entrega
+La entrega final del trabajo se lleva a cabo mediante distintos espacios dentro del aula y el campus, en algunos casos de manera redundante (es necesario). A modo de recapitulación, los documentos que debéis tener preparada para la entrega final, según la descripción hasta ahora, son:
+
+Memoria del trabajo
+Ejecutable del juego
+Vídeo de tráiler del juego
+Vídeo de defensa del trabajo
+Documento de cesión de derechos [ENLACEDownload ENLACE]
+1) Por una parte, en este apartado de entrega es necesario que consten los siguientes ficheros, usando la nomenclatura que se muestra a continuación ("loginUOC" se debe cambiar a vuestro nombre de usuario UOC):
+
+Memoria del trabajo, en formato PDF (loginUOC_PEC4.pdf).
+Documento de cesión de derechos, en formato PDF (loginUOC_Derechos.pdf).
+Tráiler (loginUOC_Trailer, con la extensión que corresponda al tipo de video usado)
+2) Por otra parte, en el apartado de la PEC 5 del aula podréis encontrar un espacio de comunicación llamado “Defensas de TF” (si no existe este apartado, vuestro tutor os indicará como proceder, entonces). En este espacio es donde colgaréis vuestra defensa. Para ello, debéis crear una entrada titulada “Defensa del TF - [título]”.
+
+Dentro del cuerpo de la entrada hay que incluir:
+
+Vídeo de la defensa (empotrado, opción de la barra de herramientas "Colgar o grabar elemento multimedia")
+Texto de resumen de 250 palabras del trabajo (idéntico a la primera plana de la memoria).
+Un enlace en el que se puede descargar el ejecutable del proyecto, para probarlo. Si se quiere proteger al ejecutable con contraseña, para limitar el acceso a gente externa al aula, debéis indicarlo en la misma entrada.
+Si colgar los vídeos os da problemas, simplemente poner un enlace externo (a Google Drive, YouTube, etc.). Sed pragmáticos.
+
+3) Finalmente, y muy importante, es necesario formalizar el depósito (o registro) del proyecto. Mediante este proceso es cómo, formalmente, expresáis a la UOC vuestro deseo de ser convocados al acto de defensa del TF (ver PEC 5). Este paso es obligatorio para poder realizar la defensa y evaluar la PEC 5.
+
+Por eso es necesario acceder la aplicación de Registro. Esto se hace a través del apartado de "Trámites" del Campus. Entonces, es necesario buscar el apartado "Trabajos finales", y dentro, la opción "Registro del trabajo final".
+
+En este aplicativo se deben entrar todos los datos que se piden sobre el proyecto (título, resumen, palabras clave, etc.), y adjuntar también la memoria (únicamente). Una vez que se guarden los datos, se considerará al estudiante listo para ser convocado a la defensa, mediante un correo electrónico y una cita automática en el Google Calendar UOC, que se recibirá pasada una semana (aprox)

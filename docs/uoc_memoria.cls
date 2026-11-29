@@ -314,11 +314,11 @@
       {\fontsize{18}{22}\selectfont \@tfmprogram\par}%
       {\fontsize{18}{22}\selectfont \@tfmarea\par}%
       \vspace{12mm}%
-      {\fontsize{18}{22}\bfseries Nombre Tutor/a de TF\par}%
+      {\fontsize{18}{22}\bfseries Tutor/a de TF\par}%
       \vspace{1.5mm}%
       {\fontsize{16}{20}\selectfont \@tfmtutor\par}%
       \vspace{5mm}%
-      {\fontsize{18}{22}\bfseries Profesor/a responsable de la asignatura\par}%
+      {\fontsize{18}{22}\bfseries Profesor/a Responsable de la Asignatura (PRA)\par}%
       \vspace{1.5mm}%
       {\fontsize{16}{20}\selectfont \@tfmpra\par}%
       \vspace{14mm}%
@@ -345,8 +345,8 @@
       \hline
       Título del trabajo: & \cellcolor{tablegray} \ifx\@fichatitle\@empty\@title\else\@fichatitle\fi \\ \hline
       Nombre del autor: & \cellcolor{tablegray} \ifx\@fichastudent\@empty\@tfmstudent\else\@fichastudent\fi \\ \hline
-      Nombre del tutor/a de TF: & \cellcolor{tablegray} \ifx\@fichatutor\@empty\@tfmtutor\else\@fichatutor\fi \\ \hline
-      Nombre del PRA: & \cellcolor{tablegray} \ifx\@fichapra\@empty\@tfmpra\else\@fichapra\fi \\ \hline
+      Tutor/a de TF: & \cellcolor{tablegray} \ifx\@fichatutor\@empty\@tfmtutor\else\@fichatutor\fi \\ \hline
+      Profesor/a Responsable de la Asignatura (PRA): & \cellcolor{tablegray} \ifx\@fichapra\@empty\@tfmpra\else\@fichapra\fi \\ \hline
       Fecha de entrega (mm/aaaa): & \cellcolor{tablegray} \ifx\@fichadate\@empty\@tfmdate\else\@fichadate\fi \\ \hline
       Titulación o programa: & \cellcolor{tablegray} \ifx\@fichaprogram\@empty\@tfmprogram\else\@fichaprogram\fi \\ \hline
       Área del Trabajo Final: & \cellcolor{tablegray} \ifx\@fichaarea\@empty\@tfmarea\else\@fichaarea\fi \\ \hline

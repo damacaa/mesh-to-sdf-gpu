@@ -201,7 +201,6 @@ Case parseCase(const Json& input, const Pipeline::Config& base)
     require(noise == "white" || noise == "blue", "Noise must be white or blue.");
     c.enableBlueNoise = noise == "blue";
     c.temporalAlpha = float(number(s["temporal_alpha"], 0.0, 1.0, "temporal_alpha"));
-    // The current half-float history texture represents consecutive integers through 2048.
     c.maxHistoryFrames = integer(s["max_history_frames"], 1, 2048, "max_history_frames");
     c.atrousIterations = integer(s["atrous_iterations"], 0, 5, "atrous_iterations");
     c.phiNormal = float(number(s["phi_normal"], 0.01, 10000.0, "phi_normal"));
@@ -317,7 +316,7 @@ void run(Json input, const fs::path& output, const fs::path& executable)
         {"camera_yaw", camera.yaw}, {"camera_pitch", camera.pitch}, {"camera_fov", camera.fov},
         {"file_fingerprints_fnv1a64", hashes}, {"fixed_time_seconds", 0.0},
         {"enable_denoising", true}, {"enable_antialiasing", false}, {"enable_fxaa", false},
-        {"enable_mesh_shadows", base.enableMeshShadows}, {"contrast", 1.0},
+        {"contrast", 1.0},
         {"measurement_space", "linear RGB before contrast, gamma, and FXAA; albedo remodulated as in resolve"},
         {"reference", "mean of raw PCG frames; same transport, RGB16F buffers, and firefly cap 4"},
         {"blue_repeats", "fixed spatial shifts and temporal phases of one 128x128x64 STBN volume"},

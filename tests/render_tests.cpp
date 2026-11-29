@@ -120,6 +120,58 @@ void testTemporal()
     quad.draw();
     float fixedValue = readPixel().x;
     require(fixedValue > 1.0f && fixedValue < 2.0f, "The history fix did not average a fresh pixel.");
+    require(std::abs(readPixel(1).r - fixedValue) < 0.001f, "The repaired mean differs from the repaired lighting.");
+
+    // A single sample on a dark surface must not dominate its lighting or variance.
+    shader.setUniform("u_resetHistory", 0);
+    shader.setUniform("u_cameraMoved", 0);
+    fill(inputs[3], glm::vec4(1, 1, 1, 0));
+    fill(inputs[4], glm::vec4(1, 1, 32, 1));
+    const glm::vec4 spike(60, 30, 15, 1);
+    glTextureSubImage2D(inputs[0].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &spike.x);
+    shader.setUniform("u_dynamicMoved", 1);
+    quad.draw();
+    glm::vec3 accepted = (glm::vec3(readPixel()) - glm::vec3(0.85f)) / 0.15f;
+    float acceptedLum = glm::dot(accepted, glm::vec3(0.2126f, 0.7152f, 0.0722f));
+    require(acceptedLum > 1.0f && acceptedLum < 10.0f, "The isolated firefly entered the temporal history.");
+    require(std::abs(accepted.r - 4.0f * accepted.b) < 0.001f, "The firefly limit changed the sample hue.");
+    glm::vec4 stats = readPixel(1);
+    require(stats.b == 32.0f, "A single firefly shortened the history during motion.");
+    require(std::abs(stats.g - (0.85f + 0.15f * acceptedLum * acceptedLum)) < 0.001f,
+        "The rejected energy entered the second moment.");
+
+    // Reuse the previous raw observation to recognize a repeated single-pixel highlight.
+    shader.setUniform("u_dynamicMoved", 0);
+    fill(inputs[4], stats);
+    quad.draw();
+    require(std::abs(readPixel().r - (0.85f + 0.15f * spike.r)) < 0.001f,
+        "The temporal filter clipped a repeated highlight.");
+    fill(inputs[4], glm::vec4(1, 1, 32, 1));
+    fill(inputs[0], spike);
+    quad.draw();
+    require(std::abs(readPixel().r - (0.85f + 0.15f * spike.r)) < 0.001f,
+        "The temporal filter clipped a bright neighborhood.");
+
+    shader.setUniform("u_dynamicMoved", 1);
+    shader.setUniform("u_historyFixFrames", 0.0f);
+    for (float level : {0.1f, 4.0f})
+    {
+        fill(inputs[0], glm::vec4(level));
+        quad.draw();
+        require(std::abs(readPixel().r - level) < 0.4f * std::abs(1.0f - level),
+            "A coherent shadow transition retained too much old lighting.");
+    }
+    shader.setUniform("u_dynamicMoved", 0);
+    shader.setUniform("u_historyFixFrames", 4.0f);
+
+    fill(inputs[0], glm::vec4(1));
+    fill(inputs[2], glm::vec4(0, 0, 0, 2));
+    const glm::vec4 surface(0, 0, 0, 1);
+    glTextureSubImage2D(inputs[2].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &surface.x);
+    glTextureSubImage2D(inputs[0].id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &spike.x);
+    shader.setUniform("u_resetHistory", 1);
+    quad.draw();
+    require(readPixel().r == spike.r, "The history repair crossed a material boundary.");
     std::cout << "PASS: temporal accumulation, reset, disocclusion, behind-camera rejection, and history fix\n";
 }
 
@@ -164,6 +216,14 @@ void testVarianceFilter()
     glTexSubImage2D(GL_TEXTURE_2D, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &dark.x);
     quad.draw();
     require(readPixel().x > 0.1f, "The variance prefilter did not admit neighboring illumination.");
+
+    // A coarse pass must preserve parallel surfaces with different material IDs.
+    shader.setUniform("u_stepSize", 16);
+    fill(position, glm::vec4(0, 0, 0, 2));
+    const glm::vec4 surface(0, 0, 0, 1);
+    glTextureSubImage2D(position.id, 0, width / 2, height / 2, 1, 1, GL_RGBA, GL_FLOAT, &surface.x);
+    quad.draw();
+    require(readPixel() == dark, "A coarse spatial pass mixed different materials.");
     std::cout << "PASS: variance prefilter and constant-signal preservation\n";
 }
 
@@ -177,6 +237,257 @@ std::vector<unsigned char> capture(renderer::PathTracerPipeline& pipeline,
     return pixels;
 }
 
+void testGlobalGeometrySelection()
+{
+    renderer::PathTracerPipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    config.geometryPreview = true;
+    config.pauseDynamicObject = true;
+    renderer::PathTracerPipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    const auto scenes = renderer::getPredefinedScenes();
+
+    // Compare the visible models in Sponza (textured meshes by default) and in the pedestal scene (SDF by default).
+    for (int index : {5, 2})
+    {
+        const auto& scene = scenes[index];
+        pipeline.setScene(scene, index);
+        require(pipeline.getConfig().showTexturedMeshes == (index == 5),
+            "Scene default geometry view did not match the scene definition.");
+        pipeline.getConfig().showTexturedMeshes = true;
+        renderer::Camera camera(scene.cameraPosition);
+        camera.yaw = scene.cameraYaw;
+        camera.pitch = scene.cameraPitch;
+        camera.updateVectors();
+        camera.updateMatrix(width, height);
+        const auto mesh = capture(pipeline, camera, scene, 0.0);
+        pipeline.getConfig().showTexturedMeshes = false;
+        const auto field = capture(pipeline, camera, scene, 0.0);
+        require(mesh != field, "Both geometry modes produced the same mesh image.");
+        pipeline.getConfig().showTexturedMeshes = true;
+        require(mesh == capture(pipeline, camera, scene, 0.0), "The original mesh view did not return.");
+    }
+}
+
+void testMovingDynamicMeshShadow()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    config.enableFxaa = false;
+    auto scenes = renderer::getPredefinedScenes();
+    const auto& scene = scenes.back();
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
+    renderer::Camera camera(scene.cameraPosition);
+    auto aim = [&](float yaw, float pitch) {
+        camera.yaw = yaw;
+        camera.pitch = pitch;
+        camera.updateVectors();
+        camera.updateMatrix(width, height);
+    };
+    aim(0.0f, -3.0f);
+    pipeline.getConfig().atrousIterations = 0;
+    pipeline.render(camera, 0.0, scene);
+    using Stage = Pipeline::LightingStage;
+    const auto first = pipeline.readLighting(Stage::Raw);
+    const auto fresh = pipeline.readLighting(Stage::Temporal);
+    for (size_t i = 0; i < first.size(); ++i)
+        require(glm::vec3(first[i]) == glm::vec3(fresh[i]), "Zero iterations blurred a fresh Sponza frame.");
+    pipeline.render(camera, 0.016, scene);
+    const auto second = pipeline.readLighting(Stage::Raw);
+    const auto integrated = pipeline.readLighting(Stage::Temporal);
+    size_t blended = 0;
+    for (size_t i = 0; i < first.size(); ++i)
+    {
+        float mean = 0.5f * (first[i].r + second[i].r);
+        if (std::abs(first[i].r - second[i].r) > 0.02f && std::abs(integrated[i].r - mean) < 0.005f)
+            ++blended;
+    }
+    require(blended > first.size() / 10, "The dynamic mesh's motion discarded history on the static architecture.");
+    // Dark texels must retain their radiance when the denoiser divides by its albedo floor.
+    pipeline.restartSampling(17);
+    pipeline.render(camera, 0.0, scene);
+    const auto remodulated = pipeline.readLighting(Stage::Raw);
+    pipeline.getConfig().demodulateAlbedo = false;
+    pipeline.restartSampling(17);
+    pipeline.render(camera, 0.0, scene);
+    const auto radiance = pipeline.readLighting(Stage::Raw);
+    for (size_t i = 0; i < radiance.size(); ++i)
+        for (int c = 0; c < 3; ++c)
+            require(std::abs(remodulated[i][c] - radiance[i][c]) < 0.002f * radiance[i][c] + 1e-5f,
+                "Albedo demodulation changed the raw radiance.");
+    pipeline.getConfig().demodulateAlbedo = true;
+    pipeline.restartSampling(0);
+    pipeline.restartDynamicExperiment();
+    pipeline.render(camera, 0.0, scene);
+    camera.position = glm::vec3(6.0f, 2.0f, 0.0f);
+    aim(180.0f, 0.0f);
+    pipeline.render(camera, 0.0, scene);
+
+    // Keep the floor visible while the observed mesh moves outside the shot.
+    camera.position = glm::vec3(-2.5f, 2.3f, 0.0f);
+    aim(0.0f, -44.0f);
+    auto floorLighting = [&]() {
+        pipeline.restartSampling(0);
+        pipeline.render(camera, 0.45, scene);
+        return pipeline.readLighting(Pipeline::LightingStage::Raw);
+    };
+    auto retained = floorLighting();
+    pipeline.getConfig().useDynamicReference = true;
+    auto reference = floorLighting();
+    pipeline.clearDynamicCapture();
+    require(reference == floorLighting(), "Clearing camera observations changed the complete mesh reference.");
+    pipeline.getConfig().useDynamicReference = false;
+    auto empty = floorLighting();
+    auto shadowedPixels = [&](const std::vector<glm::vec4>& lighting) {
+        size_t count = 0;
+        for (size_t i = 0; i < empty.size(); ++i)
+            if (empty[i].r - lighting[i].r > 0.02f) ++count;
+        return count;
+    };
+    require(shadowedPixels(retained) > empty.size() / 100, "The observed mesh lost its shadow outside the camera view.");
+    require(shadowedPixels(reference) > empty.size() / 100, "The complete mesh did not cast a shadow.");
+
+    // Resize the grid and change voxel resolution at runtime.
+    pipeline.getConfig().dynamicResolution = 32;
+    pipeline.getConfig().dynamicGridSize = 3.2f;
+    pipeline.getConfig().useDynamicReference = true;
+    auto resizedReference = floorLighting();
+    require(shadowedPixels(resizedReference) > empty.size() / 100, "Resized reference grid did not cast a shadow.");
+
+    pipeline.getConfig().useDynamicReference = false;
+    camera.position = scene.cameraPosition;
+    aim(0.0f, -3.0f);
+    pipeline.render(camera, 0.0, scene);
+    camera.position = glm::vec3(-2.5f, 2.3f, 0.0f);
+    aim(0.0f, -44.0f);
+    auto resizedRetained = floorLighting();
+    require(shadowedPixels(resizedRetained) > empty.size() / 100, "Resized live dynamic grid did not cast a shadow.");
+
+    auto customScene = scene;
+    customScene.dynamicResolution = 64;
+    customScene.dynamicGridSize = 3.5f;
+    pipeline.setScene(customScene, static_cast<int>(scenes.size()) - 1);
+    require(pipeline.getConfig().dynamicResolution == 64 && pipeline.getConfig().dynamicGridSize == 3.5f,
+        "Scene overrides for dynamic resolution and size did not apply.");
+    pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
+    require(pipeline.getConfig().dynamicResolution == 48 && pipeline.getConfig().dynamicGridSize == 3.0f,
+        "Default dynamic resolution and size did not restore on scene switch.");
+
+    // Verify the moving mesh rotates 180 degrees between +X and -X travel at the same position (x = 1.5).
+    auto dynOnly = scene;
+    dynOnly.sdfModelPath.clear();
+    dynOnly.enableSdf3DTexture = false;
+    pipeline.setScene(dynOnly, static_cast<int>(scenes.size()) - 1);
+    pipeline.restartDynamicExperiment();
+    camera.position = glm::vec3(-1.5f, 2.0f, 0.0f);
+    aim(0.0f, 0.0f);
+    pipeline.getConfig().showTexturedMeshes = true;
+    pipeline.render(camera, 0.0, dynOnly);
+    const auto meshGoingAway = pipeline.readLighting(Pipeline::LightingStage::Raw);
+    const double halfCycle = 2.0 * 3.14159265358979323846;
+    pipeline.render(camera, halfCycle, dynOnly);
+    const auto meshComingBack = pipeline.readLighting(Pipeline::LightingStage::Raw);
+    const auto meshBackMask = pipeline.readSurfaceMask();
+    int depthDiffCount = 0;
+    for (size_t i = 0; i < meshGoingAway.size(); ++i)
+        if (std::abs(meshGoingAway[i].w - meshComingBack[i].w) > 0.05f) ++depthDiffCount;
+    require(depthDiffCount > 50, "The moving mesh did not rotate when reversing direction.");
+
+    // Verify the rotated local SDF matches the rotated mesh after accumulating across the 180-degree turn.
+    pipeline.getConfig().showTexturedMeshes = false;
+    pipeline.render(camera, halfCycle, dynOnly);
+    const auto fieldComingBack = pipeline.readLighting(Pipeline::LightingStage::Raw);
+    const auto fieldBackMask = pipeline.readSurfaceMask();
+    const float voxel = dynOnly.dynamicGridSize / dynOnly.dynamicResolution;
+    int backVis = 0, backHit = 0, backAcc = 0;
+    for (size_t i = 0; i < meshComingBack.size(); ++i)
+    {
+        if (!meshBackMask[i]) continue;
+        ++backVis;
+        if (fieldBackMask[i])
+        {
+            ++backHit;
+            if (std::abs(meshComingBack[i].w - fieldComingBack[i].w) < 0.25f * voxel) ++backAcc;
+        }
+    }
+    require(backVis > 200 && backHit > 0.98f * backVis && backAcc > 0.85f * backVis,
+        "The rotated dynamic SDF did not align with the rotated mesh.");
+
+    checkGl();
+    std::cout << "PASS: moving dynamic mesh retains its shadow outside the camera view\n";
+}
+
+void testSubvoxelDepth()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    config.enableAntialiasing = false;
+    config.rayBounces = 1;
+    config.dynamicObject = Pipeline::DynamicObject::StretchingBox;
+    config.fixedBoxPose = true;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    const auto scenes = renderer::getPredefinedScenes();
+
+    auto checkDepth = [&](const renderer::SceneDefinition& scene, float voxel) {
+        renderer::Camera camera(scene.cameraPosition);
+        camera.yaw = scene.cameraYaw;
+        camera.pitch = scene.cameraPitch;
+        camera.updateVectors();
+        camera.updateMatrix(width, height);
+        pipeline.getConfig().showTexturedMeshes = true;
+        pipeline.render(camera, 0, scene);
+        const auto mesh = pipeline.readLighting(Pipeline::LightingStage::Raw);
+        const auto meshMask = pipeline.readSurfaceMask();
+        pipeline.getConfig().showTexturedMeshes = false;
+        pipeline.render(camera, 0, scene);
+        const auto field = pipeline.readLighting(Pipeline::LightingStage::Raw);
+        const auto fieldMask = pipeline.readSurfaceMask();
+        int visible = 0;
+        int hitBoth = 0;
+        int accurate = 0;
+        for (size_t i = 0; i < mesh.size(); ++i)
+        {
+            if (!meshMask[i]) continue;
+            ++visible;
+            if (fieldMask[i])
+            {
+                ++hitBoth;
+                if (std::abs(mesh[i].w - field[i].w) < 0.25f * voxel) ++accurate;
+            }
+        }
+        require(visible > 200, "Too few mesh pixels are visible for the depth check.");
+        require(hitBoth > 0.98f * visible, "The generated surface has holes compared to the rasterized mesh.");
+        require(accurate > 0.85f * visible, "The generated surface lost its position within the voxel.");
+    };
+
+    auto monkey = scenes[3];
+    monkey.sdfTextureResolution = 48;
+    for (auto method : {renderer::SdfMethod::JfaVoxelShell, renderer::SdfMethod::JfaGBufferSplat,
+                        renderer::SdfMethod::JfaCameraGBuffer})
+    {
+        monkey.sdfMethod = method;
+        pipeline.setScene(monkey, 3);
+        checkDepth(monkey, monkey.sdfTextureWorldSize / monkey.sdfTextureResolution);
+    }
+
+    auto box = scenes.back();
+    box.sdfModelPath.clear();
+    box.enableSdf3DTexture = false;
+    pipeline.setScene(box, static_cast<int>(scenes.size()) - 1);
+    for (float thicknessMm : {0.1f, 40.0f})
+    {
+        pipeline.getConfig().boxThicknessMm = thicknessMm;
+        checkDepth(box, box.dynamicGridSize / box.dynamicResolution);
+    }
+    checkGl();
+    std::cout << "PASS: continuous surface depth for static JFA and live camera captures\n";
+}
+
 void testPipeline()
 {
     renderer::PathTracerPipeline::Config config;
@@ -184,6 +495,7 @@ void testPipeline()
     config.renderHeight = height;
     config.enableBlueNoise = false;
     config.enableFxaa = false;
+    config.collectGpuTimings = true;
     config.historyFixFrames = 0; // Fresh temporal lighting must equal raw lighting.
     auto scenes = renderer::getPredefinedScenes();
     auto scene = scenes.front();
@@ -194,6 +506,62 @@ void testPipeline()
     camera.updateMatrix(width, height);
     renderer::PathTracerPipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
     pipeline.setScene(scene, 0);
+    capture(pipeline, camera, scene, 0.0);
+    glFinish();
+    capture(pipeline, camera, scene, 0.0);
+    const auto buildFrame = pipeline.getFrameGpuTimings();
+    require(buildFrame && buildFrame->sdfBuildMs > 0.0f, "The first frame must report the SDF build.");
+    require(buildFrame->pathTraceMs > 0.0f && buildFrame->pathTraceMs <= buildFrame->renderMs,
+        "The path tracing time must be part of the render time.");
+    glFinish();
+    capture(pipeline, camera, scene, 0.0);
+    const auto cachedFrame = pipeline.getFrameGpuTimings();
+    require(cachedFrame && cachedFrame->sdfBuildMs == 0.0f && cachedFrame->renderMs > 0.0f,
+        "A cached SDF must have zero build time.");
+    require(!cachedFrame->hasDynamicBreakdown, "A static scene reported a dynamic SDF stage breakdown.");
+
+    {
+        auto dynScene = scenes.back();
+        dynScene.enableSdf3DTexture = false;
+        dynScene.sdfModelPath.clear();
+        pipeline.setScene(dynScene, static_cast<int>(scenes.size()) - 1);
+        renderer::Camera dynCam(dynScene.cameraPosition);
+        dynCam.yaw = 0.0f;
+        dynCam.pitch = -3.0f;
+        dynCam.updateVectors();
+        dynCam.updateMatrix(width, height);
+        capture(pipeline, dynCam, dynScene, 0.0);
+        glFinish();
+        capture(pipeline, dynCam, dynScene, 0.016);
+        const auto dynFrame = pipeline.getFrameGpuTimings();
+        require(dynFrame && dynFrame->hasDynamicBreakdown, "A dynamic frame did not report per-stage SDF timings.");
+        require(dynFrame->dynamicClearMs >= 0.0f
+            && dynFrame->dynamicSplatMs >= 0.0f
+            && dynFrame->dynamicResolveMs >= 0.0f
+            && dynFrame->dynamicSeedMs > 0.0f
+            && dynFrame->dynamicFloodMs > 0.0f
+            && dynFrame->dynamicFinalizeMs > 0.0f,
+            "Dynamic SDF stage timings must be positive.");
+        const float stageSum = dynFrame->dynamicSeedMs + dynFrame->dynamicFloodMs + dynFrame->dynamicFinalizeMs;
+        require(stageSum <= dynFrame->sdfBuildMs + 0.05f,
+            "Dynamic SDF stage timings exceeded the total dynamic build time.");
+        pipeline.setScene(scene, 0);
+    }
+    std::cout << "PASS: GPU frame timings for SDF builds and cached frames\n";
+
+    pipeline.getConfig().debugView = 4;
+    const auto litNormals = capture(pipeline, camera, scene, 0.0);
+    const auto litMask = pipeline.readSurfaceMask();
+    pipeline.getConfig().geometryPreview = true;
+    pipeline.getConfig().enableDenoising = false;
+    const auto previewNormals = capture(pipeline, camera, scene, 0.0);
+    require(previewNormals == litNormals && pipeline.readSurfaceMask() == litMask,
+        "The geometry preview changed the primary surface hits or normals.");
+    pipeline.getConfig().geometryPreview = false;
+    pipeline.getConfig().enableDenoising = true;
+    pipeline.getConfig().debugView = 0;
+    std::cout << "PASS: geometry preview preserves primary surface hits and normals\n";
+
     for (bool blue : {false, true})
     {
         pipeline.getConfig().enableBlueNoise = blue;
@@ -336,6 +704,273 @@ void testStaticAccumulationConvergence()
     }
     std::cout << "PASS: static accumulation convergence and continuous sample generation past 64 frames\n";
 }
+
+std::vector<float> readDistanceVoxels(const renderer::Texture3D& tex, int resolution)
+{
+    require(tex.id != 0, "Generated 3D SDF texture ID is invalid.");
+    const int w = tex.getWidth();
+    const int h = tex.getHeight();
+    const int d = tex.getDepth();
+    require(w == resolution && h == resolution && d == resolution, "The distance volume has the wrong dimensions.");
+
+    const size_t voxelCount = static_cast<size_t>(w) * static_cast<size_t>(h) * static_cast<size_t>(d);
+    std::vector<float> voxels(voxelCount, 0.0f);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glBindTexture(GL_TEXTURE_3D, tex.id);
+    glGetTexImage(GL_TEXTURE_3D, 0, GL_RED, GL_FLOAT, voxels.data());
+    glBindTexture(GL_TEXTURE_3D, 0);
+    checkGl();
+
+    for (float v : voxels)
+    {
+        require(std::isfinite(v), "Generated 3D SDF volume contains non-finite values.");
+    }
+    return voxels;
+}
+
+void validateSdfVolumeVoxels(const renderer::Texture3D& tex)
+{
+    const auto voxels = readDistanceVoxels(tex, 32);
+    const auto [minDist, maxDist] = std::minmax_element(voxels.begin(), voxels.end());
+    require(*minDist < 0.0f && *maxDist > 0.0f, "Generated 3D SDF volume lacks interior or exterior signs.");
+}
+
+void testMeshToSdfGenerator()
+{
+    renderer::Model model;
+    const std::string modelPath = std::string(ASSETS_PATH) + "/monkey/demo.gltf";
+    require(model.loadGLTF(modelPath), "Failed to load demo.gltf mesh for SDF test.");
+    require(model.isValid() && model.getTriangleCount() > 0, "Loaded glTF mesh has no valid triangles.");
+
+    renderer::SdfGenerator generator(SHADERS_PATH);
+
+    renderer::SdfGenerationParams baseParams;
+    baseParams.method = renderer::SdfMethod::ExactBaseline;
+    baseParams.jfaVariant = renderer::JfaVariant::Standard;
+    baseParams.format = renderer::SdfFormat::R32F;
+    baseParams.resolution = 32;
+    baseParams.worldSize = 2.0f;
+    baseParams.worldOffset = glm::vec3(0.0f);
+    baseParams.modelTransform = model.computeFitTransform(2.0f, glm::vec3(0.0f), 0.15f);
+
+    renderer::Texture3D refTex;
+    renderer::SdfStats refStats = generator.generate(model, baseParams, refTex);
+    require(refStats.triangleCount == static_cast<int>(model.getTriangleCount()),
+        "Triangle count mismatch in ExactBaseline stats.");
+    require(refStats.staticVramMb > 0.0f && refStats.totalGpuMs >= 0.0f,
+        "Invalid GPU metrics returned by ExactBaseline generator.");
+    validateSdfVolumeVoxels(refTex);
+
+    // Check GL_R16F quantization against GL_R32F reference.
+    {
+        renderer::SdfGenerationParams r16Params = baseParams;
+        r16Params.format = renderer::SdfFormat::R16F;
+        renderer::Texture3D r16Tex;
+        renderer::SdfStats stats = generator.generate(model, r16Params, r16Tex);
+        validateSdfVolumeVoxels(r16Tex);
+        generator.computeErrorMetrics(r16Tex, refTex, stats);
+        require(stats.hasReferenceComparison, "R16F reference comparison failed.");
+        require(stats.mae < 0.01f, "ExactBaseline R16F MAE exceeded threshold.");
+        require(stats.signMatchPercent > 99.5f, "ExactBaseline R16F sign agreement fell below 99.5%.");
+    }
+
+    // Check JfaVoxelShell across all JFA variants.
+    const std::array<renderer::JfaVariant, 3> variants = {
+        renderer::JfaVariant::Standard,
+        renderer::JfaVariant::JfaPlus1,
+        renderer::JfaVariant::OnePlusJfa
+    };
+    for (renderer::JfaVariant variant : variants)
+    {
+        renderer::SdfGenerationParams jfaParams = baseParams;
+        jfaParams.method = renderer::SdfMethod::JfaVoxelShell;
+        jfaParams.jfaVariant = variant;
+        renderer::Texture3D jfaTex;
+        renderer::SdfStats stats = generator.generate(model, jfaParams, jfaTex);
+        validateSdfVolumeVoxels(jfaTex);
+        generator.computeErrorMetrics(jfaTex, refTex, stats);
+        require(stats.hasReferenceComparison, "JfaVoxelShell reference comparison failed.");
+        require(stats.mae < 0.01f && stats.rmse < 0.02f, "JfaVoxelShell error exceeded threshold.");
+        require(stats.signMatchPercent > 99.0f, "JfaVoxelShell sign agreement fell below 99%.");
+    }
+
+    // Check JfaGBufferSplat with JfaPlus1.
+    {
+        renderer::SdfGenerationParams gbufParams = baseParams;
+        gbufParams.method = renderer::SdfMethod::JfaGBufferSplat;
+        gbufParams.jfaVariant = renderer::JfaVariant::JfaPlus1;
+        renderer::Texture3D gbufTex;
+        renderer::SdfStats stats = generator.generate(model, gbufParams, gbufTex);
+        validateSdfVolumeVoxels(gbufTex);
+        generator.computeErrorMetrics(gbufTex, refTex, stats);
+        require(stats.hasReferenceComparison, "JfaGBufferSplat reference comparison failed.");
+        require(stats.mae < 0.15f && stats.rmse < 0.25f, "JfaGBufferSplat error exceeded threshold.");
+        require(stats.signMatchPercent > 85.0f, "JfaGBufferSplat sign agreement fell below 85%.");
+    }
+
+    // Compare the distances in the Sponza seed band to the direct triangle distances.
+    {
+        renderer::Model sponzaModel;
+        const std::string sponzaPath = std::string(ASSETS_PATH) + "/sponza-gltf-pbr/sponza.glb";
+        require(sponzaModel.loadGLTF(sponzaPath), "Failed to load sponza.glb mesh for SDF test.");
+        require(sponzaModel.isValid() && sponzaModel.getTriangleCount() > 200000,
+            "Loaded Sponza GLB mesh has fewer triangles than expected.");
+
+        renderer::SdfGenerationParams sponzaParams;
+        sponzaParams.method = renderer::SdfMethod::JfaVoxelShell;
+        sponzaParams.jfaVariant = renderer::JfaVariant::JfaPlus1;
+        sponzaParams.format = renderer::SdfFormat::R32F;
+        sponzaParams.resolution = 16;
+        sponzaParams.worldSize = 30.0f;
+        sponzaParams.worldOffset = glm::vec3(0.0f, 5.2f, 0.0f);
+        sponzaParams.modelTransform = sponzaModel.computeFitTransform(30.0f, sponzaParams.worldOffset, 0.15f);
+        sponzaParams.unsignedDistance = true;
+
+        renderer::Texture3D sponzaTex;
+        renderer::SdfStats sponzaStats = generator.generate(sponzaModel, sponzaParams, sponzaTex);
+        require(sponzaStats.triangleCount == static_cast<int>(sponzaModel.getTriangleCount()),
+            "Triangle count mismatch in Sponza stats.");
+        const auto distances = readDistanceVoxels(sponzaTex, sponzaParams.resolution);
+        sponzaParams.method = renderer::SdfMethod::ExactBaseline;
+        renderer::Texture3D sponzaRefTex;
+        generator.generate(sponzaModel, sponzaParams, sponzaRefTex);
+        const auto reference = readDistanceVoxels(sponzaRefTex, sponzaParams.resolution);
+
+        const float voxelSize = sponzaParams.worldSize / float(sponzaParams.resolution);
+        float maxNearError = 0.0f;
+        int nearCount = 0;
+        for (size_t i = 0; i < distances.size(); ++i)
+        {
+            require(distances[i] >= 0.0f && reference[i] >= 0.0f, "The unsigned distance volume has negative values.");
+            if (reference[i] < 1.74f * voxelSize)
+            {
+                ++nearCount;
+                maxNearError = std::max(maxNearError, std::abs(distances[i] - reference[i]));
+            }
+        }
+        require(nearCount > 0, "The Sponza reference volume has no samples in the seed band.");
+        require(maxNearError < 0.002f * voxelSize, "The Sponza seed band differs from the direct triangle distances.");
+        generator.computeErrorMetrics(sponzaTex, sponzaRefTex, sponzaStats);
+        require(sponzaStats.mae < 0.05f * voxelSize, "The Sponza unsigned distance error exceeded the limit.");
+        std::cout << "PASS: Sponza unsigned distance MAE " << sponzaStats.mae
+            << ", max seed band error " << maxNearError << '\n';
+    }
+
+    // Check JfaCameraGBuffer with temporal seed accumulation across two opposite camera views.
+    {
+        const glm::mat4 proj = glm::perspective(glm::radians(45.0f), 1.0f, 0.1f, 50.0f);
+        renderer::SdfGenerationParams camParams = baseParams;
+        camParams.method = renderer::SdfMethod::JfaCameraGBuffer;
+        camParams.jfaVariant = renderer::JfaVariant::JfaPlus1;
+        camParams.cameraViewportWidth = 512;
+        camParams.cameraViewportHeight = 512;
+        camParams.accumulateSeeds = true;
+        camParams.resetAccumulatedSeeds = true;
+        camParams.cameraViewProj = proj * glm::lookAt(
+            glm::vec3(0.0f, 0.0f, 3.0f),
+            glm::vec3(0.0f),
+            glm::vec3(0.0f, 1.0f, 0.0f));
+
+        renderer::Texture3D camTex;
+        renderer::SdfStats statsFront = generator.generate(model, camParams, camTex);
+        validateSdfVolumeVoxels(camTex);
+        generator.computeErrorMetrics(camTex, refTex, statsFront);
+        require(statsFront.hasReferenceComparison, "JfaCameraGBuffer front reference comparison failed.");
+
+        camParams.resetAccumulatedSeeds = false;
+        camParams.cameraViewProj = proj * glm::lookAt(
+            glm::vec3(0.0f, 0.0f, -3.0f),
+            glm::vec3(0.0f),
+            glm::vec3(0.0f, 1.0f, 0.0f));
+        renderer::SdfStats statsAccum = generator.generate(model, camParams, camTex);
+        validateSdfVolumeVoxels(camTex);
+        generator.computeErrorMetrics(camTex, refTex, statsAccum);
+        require(statsAccum.hasReferenceComparison, "JfaCameraGBuffer accumulated reference comparison failed.");
+        require(statsAccum.mae < statsFront.mae,
+            "Accumulating seeds from a second camera view did not reduce SDF MAE.");
+    }
+
+    std::cout << "PASS: mesh-to-SDF generator validation across Exact, JfaVoxelShell, JfaGBufferSplat, and JfaCameraGBuffer\n";
+}
+
+void testSponzaMeshShellOcclusion()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    config.rayBounces = 2;
+    config.enableFxaa = false;
+    config.demodulateAlbedo = false;
+
+    auto scenes = renderer::getPredefinedScenes();
+    auto scene = scenes.back();
+    scene.hasDynamicObject = false;
+    scene.sdfTextureResolution = 128;
+    scene.unsignedMeshDistance = true;
+    scene.showTexturedMeshes = true;
+
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
+
+    // Place the camera in the upper gallery corridor beside the solid parapet wall.
+    renderer::Camera camera(glm::vec3(-5.0f, 4.45f, -2.95f));
+    camera.yaw = 0.0f;
+    camera.pitch = -14.0f;
+    camera.updateVectors();
+    camera.updateMatrix(width, height);
+
+    pipeline.restartSampling(0);
+    for (int f = 0; f < 24; ++f)
+    {
+        pipeline.render(camera, 0.0, scene);
+    }
+    const auto gallery = pipeline.readLighting(Pipeline::LightingStage::Filtered);
+
+    auto regionLuma = [&](int x0, int x1, int y0, int y1) {
+        double sum = 0.0;
+        int count = 0;
+        for (int y = y0; y < y1; ++y)
+        {
+            for (int x = x0; x < x1; ++x)
+            {
+                const glm::vec4& c = gallery[static_cast<size_t>(y) * width + x];
+                sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                ++count;
+            }
+        }
+        return count > 0 ? static_cast<float>(sum / count) : 0.0f;
+    };
+
+    // In OpenGL bottom-up coordinates, rows 4..18 cover the foreground gallery floor.
+    const float midFloorLuma = regionLuma(width * 30 / 100, width * 48 / 100, 4, 18);
+    const float parapetBaseLuma = regionLuma(width * 55 / 100, width * 72 / 100, 4, 18);
+    require(midFloorLuma > 0.002f, "The upper gallery floor received no indirect light.");
+    require(parapetBaseLuma < midFloorLuma * 1.35f,
+        "Indirect bounce rays leaked courtyard light through the solid parapet wall.");
+
+    // Check that directly lit atrium surfaces are not self-occluded at zero bounces.
+    pipeline.getConfig().rayBounces = 1;
+    camera.position = glm::vec3(-5.0f, 2.3f, 0.0f);
+    camera.yaw = 0.0f;
+    camera.pitch = 10.0f;
+    camera.updateVectors();
+    camera.updateMatrix(width, height);
+    pipeline.restartSampling(0);
+    for (int f = 0; f < 8; ++f)
+    {
+        pipeline.render(camera, 0.0, scene);
+    }
+    const auto atrium = pipeline.readLighting(Pipeline::LightingStage::Filtered);
+    float peakAtriumLuma = 0.0f;
+    for (const auto& c : atrium)
+    {
+        peakAtriumLuma = std::max(peakAtriumLuma, 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+    }
+    require(peakAtriumLuma > 0.30f, "Mesh surfaces self-occluded direct atrium lighting against their SDF shell.");
+    checkGl();
+    std::cout << "PASS: Sponza mesh shell escape prevents parapet light leakage and self-occlusion\n";
+}
 }
 
 int main()
@@ -359,7 +994,12 @@ int main()
         testTemporal();
         testVarianceFilter();
         testPipeline();
+        testMovingDynamicMeshShadow();
+        testSubvoxelDepth();
+        testGlobalGeometrySelection();
         testStaticAccumulationConvergence();
+        testMeshToSdfGenerator();
+        testSponzaMeshShellOcclusion();
         checkGl();
     }
     catch (const std::exception& error)

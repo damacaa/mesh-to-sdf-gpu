@@ -1,5 +1,7 @@
 #pragma once
 
+#include "renderer/SdfGenerator.h"
+
 #include <string>
 #include <vector>
 #include "renderer/Material.h"
@@ -16,9 +18,9 @@ namespace renderer
 		float cameraPitch;
 		std::vector<Material3D> materials;
 		std::vector<Light3D> lights;
-		bool renderMonkeyMesh = false;
-		glm::mat4 monkeyTransform = glm::mat4(1.0f);
-		int monkeyMaterialIndex = 0;
+		bool hasDynamicObject = false;
+		int dynamicResolution = 48;
+		float dynamicGridSize = 3.0f;
 
 		// 3D SDF Texture Configuration for this scene
 		bool enableSdf3DTexture = true;
@@ -26,7 +28,15 @@ namespace renderer
 		float sdfTextureWorldSize = 2.0f;
 		glm::vec3 sdfTextureOffset = glm::vec3(0.0f, 0.5f, 0.0f);
 		int sdfTextureMaterialId = 14;
-		int sdfBakeMode = 0; // 0 = Sphere, 1 = Scene 2 Primitives, 2 = Room with Window
+		SdfMethod sdfMethod = SdfMethod::ExactBaseline;
+		JfaVariant jfaVariant = JfaVariant::JfaPlus1;
+		SdfFormat sdfFormat = SdfFormat::R16F;
+		std::string sdfModelPath = "assets/monkey/demo.gltf";
+		bool autoFitSdfMesh = true;
+		bool realtimeSdfUpdate = false;
+		bool accumulateCameraSdfSeeds = true;
+		bool unsignedMeshDistance = false;
+		bool showTexturedMeshes = false;
 	};
 
 	inline std::vector<SceneDefinition> getPredefinedScenes()
@@ -42,7 +52,6 @@ namespace renderer
 			cornell.cameraPosition = glm::vec3(0.0f, 2.0f, 8.2f);
 			cornell.cameraYaw = -90.0f;
 			cornell.cameraPitch = 0.0f;
-			cornell.renderMonkeyMesh = false;
 
 			// GLSL injected code for Cornell Box shapes
 			cornell.glslShapesCode = R"(
@@ -138,10 +147,14 @@ namespace renderer
 
 			cornell.enableSdf3DTexture = true;
 			cornell.sdfTextureResolution = 64;
-			cornell.sdfTextureWorldSize = 2.0f;
-			cornell.sdfTextureOffset = glm::vec3(0.0f, 0.5f, 0.0f);
+			cornell.sdfTextureWorldSize = 1.4f;
+			cornell.sdfTextureOffset = glm::vec3(0.0f, 0.8f, 0.0f);
 			cornell.sdfTextureMaterialId = 14;
-			cornell.sdfBakeMode = 0;
+			cornell.sdfMethod = SdfMethod::ExactBaseline;
+			cornell.jfaVariant = JfaVariant::JfaPlus1;
+			cornell.sdfFormat = SdfFormat::R16F;
+			cornell.sdfModelPath = "assets/monkey/demo.gltf";
+			cornell.autoFitSdfMesh = true;
 
 			scenes.push_back(cornell);
 		}
@@ -155,13 +168,16 @@ namespace renderer
 			primitives.cameraPosition = glm::vec3(0.0f, 2.5f, 5.5f);
 			primitives.cameraYaw = -90.0f;
 			primitives.cameraPitch = -12.0f;
-			primitives.renderMonkeyMesh = false;
 			primitives.enableSdf3DTexture = false;
 			primitives.sdfTextureResolution = 128;
 			primitives.sdfTextureWorldSize = 10.0f;
 			primitives.sdfTextureOffset = glm::vec3(0.0f, 2.5f, -1.0f);
 			primitives.sdfTextureMaterialId = 14;
-			primitives.sdfBakeMode = 1;
+			primitives.sdfMethod = SdfMethod::ExactBaseline;
+			primitives.jfaVariant = JfaVariant::JfaPlus1;
+			primitives.sdfFormat = SdfFormat::R16F;
+			primitives.sdfModelPath.clear();
+			primitives.autoFitSdfMesh = true;
 
 			primitives.glslShapesCode = R"(
 				// Checkered ground plane
@@ -269,14 +285,6 @@ namespace renderer
 			hybrid.cameraPosition = glm::vec3(0.0f, 2.0f, 4.0f);
 			hybrid.cameraYaw = -90.0f;
 			hybrid.cameraPitch = -10.0f;
-			hybrid.renderMonkeyMesh = true;
-
-			glm::mat4 m = glm::mat4(1.0f);
-			m = glm::translate(m, glm::vec3(0.0f, 1.65f, 0.0f));
-			m = glm::scale(m, glm::vec3(0.9f));
-			hybrid.monkeyTransform = m;
-			hybrid.monkeyMaterialIndex = 9; // Matte monkey
-
 			hybrid.glslShapesCode = R"(
 				// Reflective floor
 				{
@@ -340,12 +348,6 @@ namespace renderer
 			hybrid.materials[13].color = glm::vec4(0.35f, 0.35f, 0.4f, 1.0f);
 			hybrid.materials[13].roughness = 0.7f;
 
-			// Mat 14: 3D SDF Texture Sphere
-			hybrid.materials[14].name = "3D SDF Sphere";
-			hybrid.materials[14].color = glm::vec4(0.2f, 0.85f, 0.45f, 1.0f);
-			hybrid.materials[14].roughness = 0.25f;
-			hybrid.materials[14].metallic = 0.1f;
-
 			// Point light above the monkey
 			hybrid.lights.push_back({.type = 1,
 									 .position = glm::vec3(0.0f, 3.5f, 0.5f),
@@ -360,10 +362,15 @@ namespace renderer
 
 			hybrid.enableSdf3DTexture = true;
 			hybrid.sdfTextureResolution = 64;
-			hybrid.sdfTextureWorldSize = 2.0f;
-			hybrid.sdfTextureOffset = glm::vec3(0.0f, 0.5f, 0.0f);
-			hybrid.sdfTextureMaterialId = 14;
-			hybrid.sdfBakeMode = 0;
+			hybrid.unsignedMeshDistance = false;
+			hybrid.sdfTextureWorldSize = 2.8f;
+			hybrid.sdfTextureOffset = glm::vec3(0.0f, 1.65f, 0.0f);
+			hybrid.sdfTextureMaterialId = 9;
+			hybrid.sdfMethod = SdfMethod::JfaVoxelShell;
+			hybrid.jfaVariant = JfaVariant::JfaPlus1;
+			hybrid.sdfFormat = SdfFormat::R16F;
+			hybrid.sdfModelPath = "assets/monkey/demo.gltf";
+			hybrid.autoFitSdfMesh = true;
 
 			scenes.push_back(hybrid);
 		}
@@ -377,7 +384,6 @@ namespace renderer
 			textureOnly.cameraPosition = glm::vec3(0.0f, 2.5f, 5.5f);
 			textureOnly.cameraYaw = -90.0f;
 			textureOnly.cameraPitch = -12.0f;
-			textureOnly.renderMonkeyMesh = false;
 
 			textureOnly.glslShapesCode = R"(
 					// Empty scene - only the 3D volumetric SDF texture is evaluated
@@ -385,10 +391,15 @@ namespace renderer
 
 			textureOnly.enableSdf3DTexture = true;
 			textureOnly.sdfTextureResolution = 128;
-			textureOnly.sdfTextureWorldSize = 10.0f;
-			textureOnly.sdfTextureOffset = glm::vec3(0.0f, 2.5f, -1.0f);
+			textureOnly.sdfTextureWorldSize = 4.0f;
+			textureOnly.sdfTextureOffset = glm::vec3(0.0f, 2.0f, -1.0f);
 			textureOnly.sdfTextureMaterialId = 14;
-			textureOnly.sdfBakeMode = 1; // Scene 2 geometric primitives copy
+			textureOnly.sdfMethod = SdfMethod::JfaVoxelShell;
+			textureOnly.jfaVariant = JfaVariant::JfaPlus1;
+			textureOnly.sdfFormat = SdfFormat::R16F;
+			textureOnly.sdfModelPath = "assets/monkey/demo.gltf";
+			textureOnly.autoFitSdfMesh = true;
+			textureOnly.unsignedMeshDistance = false;
 
 			textureOnly.materials.resize(16);
 			// Mat 0: Default background / dummy material
@@ -422,7 +433,6 @@ namespace renderer
 			roomScene.cameraPosition = glm::vec3(0.0f, 1.6f, 1.2f);
 			roomScene.cameraYaw = -90.0f;
 			roomScene.cameraPitch = -5.0f;
-			roomScene.renderMonkeyMesh = false;
 
 			roomScene.glslShapesCode = R"(
 	// Empty scene - only the 3D volumetric SDF texture room is evaluated
@@ -430,10 +440,15 @@ namespace renderer
 
 			roomScene.enableSdf3DTexture = true;
 			roomScene.sdfTextureResolution = 128;
-			roomScene.sdfTextureWorldSize = 6.0f;
-			roomScene.sdfTextureOffset = glm::vec3(0.0f, 2.0f, 0.0f);
+			roomScene.sdfTextureWorldSize = 2.5f;
+			roomScene.sdfTextureOffset = glm::vec3(0.0f, 1.5f, -1.5f);
 			roomScene.sdfTextureMaterialId = 14;
-			roomScene.sdfBakeMode = 2; // Closed room with subtract cube window
+			roomScene.sdfMethod = SdfMethod::JfaGBufferSplat;
+			roomScene.jfaVariant = JfaVariant::JfaPlus1;
+			roomScene.sdfFormat = SdfFormat::R16F;
+			roomScene.sdfModelPath = "assets/monkey/demo.gltf";
+			roomScene.autoFitSdfMesh = true;
+			roomScene.unsignedMeshDistance = false;
 
 			roomScene.materials.resize(16);
 			// Mat 0: Default background / dummy material
@@ -452,6 +467,60 @@ namespace renderer
 										.color = glm::vec4(1.0f, 0.95f, 0.85f, 2.5f)});
 
 			scenes.push_back(roomScene);
+		}
+
+		// -------------------------------------------------------------
+		// Scene 6: Sponza Atrium (3D SDF Mesh Volume)
+		// -------------------------------------------------------------
+		{
+			SceneDefinition sponza;
+			sponza.name = "Sponza Atrium";
+			sponza.cameraPosition = glm::vec3(-5.0f, 2.3f, 0.0f);
+			sponza.cameraYaw = 0.0f;
+			sponza.cameraPitch = 4.0f;
+			sponza.hasDynamicObject = true;
+
+			sponza.glslShapesCode = R"(
+				// Empty analytic scene - Sponza is evaluated from the 3D SDF volume
+			)";
+
+			sponza.enableSdf3DTexture = true;
+			sponza.sdfTextureResolution = 128;
+			sponza.sdfTextureWorldSize = 30.0f;
+			sponza.sdfTextureOffset = glm::vec3(0.0f, 5.2f, 0.0f);
+			sponza.sdfTextureMaterialId = 14;
+			sponza.sdfMethod = SdfMethod::JfaVoxelShell;
+			sponza.jfaVariant = JfaVariant::JfaPlus1;
+			sponza.sdfFormat = SdfFormat::R16F;
+			sponza.sdfModelPath = "assets/sponza-gltf-pbr/sponza.glb";
+			sponza.autoFitSdfMesh = true;
+			sponza.unsignedMeshDistance = true;
+			sponza.showTexturedMeshes = true;
+
+			sponza.materials.resize(16);
+			sponza.materials[0].name = "Default";
+			sponza.materials[0].color = glm::vec4(0.8f, 0.8f, 0.8f, 1.0f);
+
+			sponza.materials[15].name = "Dynamic object";
+			sponza.materials[15].color = glm::vec4(0.55f, 0.035f, 0.025f, 1.0f);
+			sponza.materials[14].name = "Sponza Limestone";
+			sponza.materials[14].color = glm::vec4(0.86f, 0.82f, 0.75f, 1.0f);
+			sponza.materials[14].roughness = 0.8f;
+			sponza.materials[14].metallic = 0.0f;
+
+			// Overhead sun light that shines into the atrium courtyard
+			sponza.lights.push_back({.type = 0,
+									 .direction = glm::normalize(glm::vec3(0.25f, 0.90f, 0.20f)),
+									 .color = glm::vec4(1.0f, 0.95f, 0.85f, 2.5f)});
+			// Warm fill point lights along the main corridor
+			sponza.lights.push_back({.type = 1,
+									 .position = glm::vec3(-3.5f, 3.2f, 0.0f),
+									 .color = glm::vec4(1.0f, 0.85f, 0.65f, 1.8f)});
+			sponza.lights.push_back({.type = 1,
+									 .position = glm::vec3(3.5f, 3.2f, 0.0f),
+									 .color = glm::vec4(1.0f, 0.85f, 0.65f, 1.8f)});
+
+			scenes.push_back(sponza);
 		}
 
 		return scenes;

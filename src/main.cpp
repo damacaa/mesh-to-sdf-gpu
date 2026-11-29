@@ -26,6 +26,8 @@
 #define ASSETS_PATH "./assets"
 #endif
 
+static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, bool isTestMode);
+
 int main(int argc, char* argv[])
 {
 	bool isTestMode = (argc > 1 && std::string(argv[1]) == "--test");
@@ -42,8 +44,8 @@ int main(int argc, char* argv[])
 	SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
 	SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE, 24);
 
-	int windowWidth = 1920;
-	int windowHeight = 1080;
+	int windowWidth = isTestMode ? 1920 : 1280;
+	int windowHeight = isTestMode ? 1080 : 720;
 
 	SDL_Window* window = SDL_CreateWindow(
 		"TFM Path Tracer Prototype",
@@ -87,12 +89,26 @@ int main(int argc, char* argv[])
 	// Setup Dear ImGui
 	IMGUI_CHECKVERSION();
 	ImGui::CreateContext();
-	ImGuiIO& io = ImGui::GetIO();
-	(void)io;
 	ImGui::StyleColorsDark();
 
 	ImGui_ImplSDL3_InitForOpenGL(window, glContext);
 	ImGui_ImplOpenGL3_Init("#version 460");
+
+	runViewer(window, windowWidth, windowHeight, isTestMode);
+
+	ImGui_ImplOpenGL3_Shutdown();
+	ImGui_ImplSDL3_Shutdown();
+	ImGui::DestroyContext();
+
+	SDL_GL_DestroyContext(glContext);
+	SDL_DestroyWindow(window);
+	SDL_Quit();
+	return 0;
+}
+
+static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, bool isTestMode)
+{
+	ImGuiIO& io = ImGui::GetIO();
 
 	// Predefined scenes
 	auto scenes = renderer::getPredefinedScenes();
@@ -109,9 +125,10 @@ int main(int argc, char* argv[])
 	renderer::PathTracerPipeline::Config config;
 	config.renderWidth = windowWidth;
 	config.renderHeight = windowHeight;
-	config.rayBounces = 3;
+	config.rayBounces = 2;
 	config.maxAccumulationFrames = 150;
-	config.contrast = 1.15f;
+	config.contrast = 1.0f;
+	config.collectGpuTimings = !isTestMode;
 
 	renderer::PathTracerPipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
 	pipeline.setScene(scenes[currentSceneIndex], currentSceneIndex);
@@ -123,7 +140,14 @@ int main(int argc, char* argv[])
 			scenes[currentSceneIndex].sdfTextureResolution = pipeline.getConfig().sdfTextureResolution;
 			scenes[currentSceneIndex].sdfTextureWorldSize = pipeline.getConfig().sdfTextureWorldSize;
 			scenes[currentSceneIndex].sdfTextureOffset = pipeline.getConfig().sdfTextureOffset;
-			scenes[currentSceneIndex].sdfBakeMode = pipeline.getConfig().sdfBakeMode;
+			scenes[currentSceneIndex].sdfMethod = pipeline.getConfig().sdfMethod;
+			scenes[currentSceneIndex].jfaVariant = pipeline.getConfig().jfaVariant;
+			scenes[currentSceneIndex].sdfFormat = pipeline.getConfig().sdfFormat;
+			scenes[currentSceneIndex].sdfModelPath = pipeline.getConfig().sdfModelPath;
+			scenes[currentSceneIndex].autoFitSdfMesh = pipeline.getConfig().autoFitSdfMesh;
+			scenes[currentSceneIndex].realtimeSdfUpdate = pipeline.getConfig().realtimeSdfUpdate;
+			scenes[currentSceneIndex].accumulateCameraSdfSeeds = pipeline.getConfig().accumulateCameraSdfSeeds;
+			scenes[currentSceneIndex].showTexturedMeshes = pipeline.getConfig().showTexturedMeshes;
 
 			currentSceneIndex = newIndex;
 			pipeline.setScene(scenes[currentSceneIndex], currentSceneIndex);
@@ -142,7 +166,7 @@ int main(int argc, char* argv[])
 	bool takeScreenshotRequested = false;
 	std::string lastScreenshotPath;
 	bool showUi = true;
-	bool enableFpsLimit = false;
+	bool enableFpsLimit = !isTestMode;
 	int targetFps = 60;
 	float smoothedWorkMs = 0.0f;
 	float smoothedIdleMs = 0.0f;
@@ -177,7 +201,11 @@ int main(int argc, char* argv[])
 			{
 				switchScene(4);
 			}
-			else if (testFrames >= 100)
+			else if (testFrames == 100)
+			{
+				switchScene(5);
+			}
+			else if (testFrames >= 120)
 			{
 				std::cout << "All scenes rendered successfully without errors." << std::endl;
 				running = false;
@@ -211,6 +239,7 @@ int main(int argc, char* argv[])
 						else if (event.key.scancode == SDL_SCANCODE_3) targetScene = 2;
 						else if (event.key.scancode == SDL_SCANCODE_4) targetScene = 3;
 						else if (event.key.scancode == SDL_SCANCODE_5) targetScene = 4;
+						else if (event.key.scancode == SDL_SCANCODE_6) targetScene = 5;
 
 						if (targetScene >= 0)
 						{
@@ -256,6 +285,14 @@ int main(int argc, char* argv[])
 					if (mouseLooking)
 					{
 						camera.processMouseMovement(event.motion.xrel, event.motion.yrel);
+						pipeline.resetAccumulation();
+					}
+					break;
+
+				case SDL_EVENT_MOUSE_WHEEL:
+					if (!io.WantCaptureMouse && event.wheel.y != 0.0f)
+					{
+						camera.fov = std::clamp(camera.fov - event.wheel.y * 2.5f, 20.0f, 100.0f);
 						pipeline.resetAccumulation();
 					}
 					break;
@@ -328,6 +365,36 @@ int main(int argc, char* argv[])
 
 			ImGui::PlotLines("##FPSGraph", fpsHistory, IM_ARRAYSIZE(fpsHistory), fpsOffset, nullptr, 0.0f, maxFpsVal, ImVec2(0.0f, 45.0f));
 
+			if (const auto& timing = pipeline.getFrameGpuTimings())
+			{
+				ImGui::Text("GPU frame (ms)  SDF build %.2f  |  Render %.2f", timing->sdfBuildMs, timing->renderMs);
+				if (timing->hasDynamicBreakdown)
+				{
+					ImGui::Text("Dynamic SDF (ms)  Seed %.2f  |  Flood %.2f  |  Fin %.2f",
+						timing->dynamicSeedMs, timing->dynamicFloodMs, timing->dynamicFinalizeMs);
+					if (ImGui::IsItemHovered())
+					{
+						ImGui::SetTooltip("Seed stages (ms)  Clear %.3f  |  G-Buffer splat %.3f  |  Resolve %.3f",
+							timing->dynamicClearMs, timing->dynamicSplatMs, timing->dynamicResolveMs);
+					}
+				}
+				ImGui::Text("Tracing pass %.2f ms within render", timing->pathTraceMs);
+				ImGui::TextDisabled("Last SDF build %.2f ms", pipeline.getLastSdfStats().totalGpuMs);
+			}
+			else
+			{
+				ImGui::TextDisabled("Waiting for GPU timings");
+			}
+
+			int view = pipeline.getConfig().showTexturedMeshes ? 1 : 0;
+			if (ImGui::Combo("Scene geometry", &view, "Generated SDF\0Original textured meshes\0"))
+				pipeline.getConfig().showTexturedMeshes = view == 1;
+			ImGui::Checkbox("Geometry Preview", &pipeline.getConfig().geometryPreview);
+			if (ImGui::IsItemHovered())
+			{
+				ImGui::SetTooltip("Inspect the surfaces with camera lighting. Disable the preview for full lighting.");
+			}
+
 			ImGui::Checkbox("Limit FPS", &enableFpsLimit);
 			ImGui::SameLine();
 			if (!enableFpsLimit) ImGui::BeginDisabled(true);
@@ -378,14 +445,15 @@ int main(int argc, char* argv[])
 							"2. Primitives Showcase",
 							"3. Hybrid Mesh + SDF",
 							"4. 3D Texture Only",
-							"5. 3D Texture Room"
+							"5. 3D Texture Room",
+							"6. Sponza Atrium"
 						};
 						int selectedScene = currentSceneIndex;
 						if (ImGui::Combo("Scene", &selectedScene, sceneNames, IM_ARRAYSIZE(sceneNames)))
 						{
 							switchScene(selectedScene);
 						}
-						ImGui::TextDisabled("Shortcuts: Keys 1, 2, 3, 4, 5");
+						ImGui::TextDisabled("Shortcuts: Keys 1, 2, 3, 4, 5, 6");
 
 						ImGui::SeparatorText("3D SDF Volume Texture (Compute)");
 						if (ImGui::Checkbox("Enable 3D SDF Texture", &pipeline.getConfig().enableSdf3DTexture))
@@ -393,13 +461,141 @@ int main(int argc, char* argv[])
 							pipeline.resetAccumulation(true);
 						}
 
-						if (pipeline.getConfig().enableSdf3DTexture)
+						if (pipeline.getConfig().enableSdf3DTexture || pipeline.getConfig().enableSliceInspector)
 						{
 							bool needsRegen = false;
 
-							const char* bakeModes[] = { "Sphere (1.0m)", "Scene 2 Primitives", "Room with Window" };
-							if (ImGui::Combo("Bake Mode", &pipeline.getConfig().sdfBakeMode, bakeModes, IM_ARRAYSIZE(bakeModes)))
+							static std::vector<std::string> discoveredGltfAssets;
+							static bool assetsScanned = false;
+							auto scanGltfAssets = [&]() {
+								discoveredGltfAssets.clear();
+								std::error_code ec;
+								const std::filesystem::path rootPath(ASSETS_PATH);
+								if (std::filesystem::exists(rootPath, ec))
+								{
+									for (const auto& entry : std::filesystem::recursive_directory_iterator(rootPath, ec))
+									{
+										const auto ext = entry.path().extension();
+										if (entry.is_regular_file(ec) && (ext == ".gltf" || ext == ".glb"))
+										{
+											std::filesystem::path rel = std::filesystem::relative(entry.path(), rootPath, ec);
+											if (!ec)
+											{
+												discoveredGltfAssets.push_back("assets/" + rel.generic_string());
+											}
+										}
+									}
+									std::sort(discoveredGltfAssets.begin(), discoveredGltfAssets.end());
+								}
+								assetsScanned = true;
+							};
+
+							if (!assetsScanned)
 							{
+								scanGltfAssets();
+							}
+
+							if (!discoveredGltfAssets.empty())
+							{
+								int selectedAssetIdx = -1;
+								for (int i = 0; i < static_cast<int>(discoveredGltfAssets.size()); ++i)
+								{
+									if (discoveredGltfAssets[i] == pipeline.getConfig().sdfModelPath)
+									{
+										selectedAssetIdx = i;
+										break;
+									}
+								}
+								const char* previewLabel = (selectedAssetIdx >= 0)
+									? discoveredGltfAssets[selectedAssetIdx].c_str()
+									: "<Custom Path>";
+								if (ImGui::BeginCombo("Mesh Asset", previewLabel))
+								{
+									for (int i = 0; i < static_cast<int>(discoveredGltfAssets.size()); ++i)
+									{
+										const bool isSelected = (selectedAssetIdx == i);
+										if (ImGui::Selectable(discoveredGltfAssets[i].c_str(), isSelected))
+										{
+											pipeline.getConfig().sdfModelPath = discoveredGltfAssets[i];
+											needsRegen = true;
+										}
+										if (isSelected)
+										{
+											ImGui::SetItemDefaultFocus();
+										}
+									}
+									ImGui::EndCombo();
+								}
+							}
+
+							static char modelPathBuffer[512] = {};
+							static std::string lastSyncedModelPath;
+							if (lastSyncedModelPath != pipeline.getConfig().sdfModelPath)
+							{
+								lastSyncedModelPath = pipeline.getConfig().sdfModelPath;
+								const size_t copyLen = std::min(lastSyncedModelPath.size(), sizeof(modelPathBuffer) - 1);
+								std::copy_n(lastSyncedModelPath.data(), copyLen, modelPathBuffer);
+								modelPathBuffer[copyLen] = '\0';
+							}
+
+							if (ImGui::InputText("Mesh Path (.gltf/.glb)", modelPathBuffer, sizeof(modelPathBuffer), ImGuiInputTextFlags_EnterReturnsTrue))
+							{
+								pipeline.getConfig().sdfModelPath = modelPathBuffer;
+								lastSyncedModelPath = pipeline.getConfig().sdfModelPath;
+								needsRegen = true;
+							}
+							ImGui::SameLine();
+							if (ImGui::Button("Apply"))
+							{
+								pipeline.getConfig().sdfModelPath = modelPathBuffer;
+								lastSyncedModelPath = pipeline.getConfig().sdfModelPath;
+								needsRegen = true;
+							}
+
+							if (ImGui::Checkbox("Auto-Fit Mesh to Volume", &pipeline.getConfig().autoFitSdfMesh))
+							{
+								needsRegen = true;
+							}
+
+							if (ImGui::Checkbox("Two-Sided Surface (Unsigned Distance)", &pipeline.getConfig().unsignedMeshDistance))
+							{
+								needsRegen = true;
+							}
+
+							const char* methodNames[] = {
+								"Exact Baseline (SSBO + Winding)",
+								"3D JFA (Triangle Shell)",
+								"3D JFA (6-View G-Buffer)",
+								"3D JFA (Live Camera G-Buffer)"
+							};
+							int methodIdx = static_cast<int>(pipeline.getConfig().sdfMethod);
+							if (ImGui::Combo("Generator Method", &methodIdx, methodNames, IM_ARRAYSIZE(methodNames)))
+							{
+								pipeline.getConfig().sdfMethod = static_cast<renderer::SdfMethod>(methodIdx);
+								if (pipeline.getConfig().sdfMethod == renderer::SdfMethod::JfaCameraGBuffer)
+								{
+									pipeline.getConfig().realtimeSdfUpdate = true;
+									pipeline.clearAccumulatedSdfSeeds();
+								}
+								needsRegen = true;
+							}
+
+							if (pipeline.getConfig().sdfMethod != renderer::SdfMethod::ExactBaseline)
+							{
+								const char* jfaVariants[] = { "Standard JFA", "JFA+1", "1+JFA" };
+								int variantIdx = static_cast<int>(pipeline.getConfig().jfaVariant);
+								if (ImGui::Combo("JFA Variant", &variantIdx, jfaVariants, IM_ARRAYSIZE(jfaVariants)))
+								{
+									pipeline.getConfig().jfaVariant = static_cast<renderer::JfaVariant>(variantIdx);
+									needsRegen = true;
+								}
+							}
+
+							const char* formatNames[] = { "GL_R32F (32-bit)", "GL_R16F (16-bit)" };
+							int formatIdx = static_cast<int>(pipeline.getConfig().sdfFormat);
+							if (ImGui::Combo("Volume Format", &formatIdx, formatNames, IM_ARRAYSIZE(formatNames)))
+							{
+								pipeline.getConfig().sdfFormat = static_cast<renderer::SdfFormat>(formatIdx);
 								needsRegen = true;
 							}
 
@@ -417,33 +613,88 @@ int main(int argc, char* argv[])
 								needsRegen = true;
 							}
 
-							if (ImGui::SliderFloat("World Size (m)", &pipeline.getConfig().sdfTextureWorldSize, 1.0f, 25.0f, "%.2f"))
+							if (ImGui::SliderFloat("World Size (m)", &pipeline.getConfig().sdfTextureWorldSize, 1.0f, 40.0f, "%.2f"))
 							{
 								needsRegen = true;
 							}
 
 							if (ImGui::DragFloat3("World Offset (m)", glm::value_ptr(pipeline.getConfig().sdfTextureOffset), 0.05f))
 							{
-								pipeline.resetAccumulation(true);
+								needsRegen = true;
 							}
 
-							if (ImGui::Button("Regenerate 3D SDF") || needsRegen)
+							ImGui::Checkbox("Real-Time Update (Every Frame)", &pipeline.getConfig().realtimeSdfUpdate);
+							if (pipeline.getConfig().sdfMethod == renderer::SdfMethod::JfaCameraGBuffer)
+							{
+								if (ImGui::Checkbox("Accumulate Camera G-Buffer Seeds", &pipeline.getConfig().accumulateCameraSdfSeeds))
+								{
+									pipeline.clearAccumulatedSdfSeeds();
+									needsRegen = true;
+								}
+								ImGui::SameLine();
+								if (ImGui::Button("Reset Seeds"))
+								{
+									pipeline.clearAccumulatedSdfSeeds();
+									needsRegen = true;
+								}
+							}
+
+							if (ImGui::Button("Generate 3D SDF") || needsRegen)
 							{
 								pipeline.generateSdf3DTexture();
 								pipeline.resetAccumulation(true);
 							}
+							ImGui::SameLine();
+							if (ImGui::Button("Run Reference Comparison (Exact R32F)"))
+							{
+								pipeline.runReferenceComparison();
+							}
 
-							if (pipeline.getConfig().sdfBakeMode == 0)
+							const auto& stats = pipeline.getLastSdfStats();
+							ImGui::SeparatorText("Mesh-to-SDF Metrics");
+							ImGui::Text("Triangles: %d | Grid: %d^3", stats.triangleCount, pipeline.getConfig().sdfTextureResolution);
+							ImGui::Text("GPU Total: %.2f ms (Seed %.2f | Flood %.2f | Fin %.2f)",
+								stats.totalGpuMs, stats.seedGpuMs, stats.floodGpuMs, stats.finalizeGpuMs);
+							ImGui::Text("VRAM: Static %.2f MB | Temp %.2f MB", stats.staticVramMb, stats.tempVramMb);
+							if (stats.hasReferenceComparison)
 							{
-								ImGui::TextDisabled("Bake Shape: 1.0m diameter sphere");
+								ImGui::Text("MAE: %.5f | RMSE: %.5f | Max: %.5f", stats.mae, stats.rmse, stats.maxError);
+								if (!pipeline.getConfig().unsignedMeshDistance)
+								{
+									ImGui::Text("Sign Match: %.2f%%", stats.signMatchPercent);
+								}
 							}
-							else if (pipeline.getConfig().sdfBakeMode == 1)
+							else
 							{
-								ImGui::TextDisabled("Bake Shape: Scene 2 geometric primitives");
+								ImGui::TextDisabled("Error vs Exact R32F: Run Reference Comparison");
 							}
-							else if (pipeline.getConfig().sdfBakeMode == 2)
+						}
+
+						ImGui::SeparatorText("2D Orthogonal Slice Inspector");
+						if (ImGui::Checkbox("Enable 2D Slice Inspector", &pipeline.getConfig().enableSliceInspector))
+						{
+							if (pipeline.getConfig().enableSliceInspector
+								&& pipeline.getConfig().sliceViewMode == 1
+								&& !pipeline.getLastSdfStats().hasReferenceComparison)
 							{
-								ImGui::TextDisabled("Bake Shape: Closed room with subtract cube window");
+								pipeline.runReferenceComparison();
+							}
+						}
+
+						if (pipeline.getConfig().enableSliceInspector)
+						{
+							const char* sliceAxes[] = { "X Axis (YZ Plane)", "Y Axis (XZ Plane)", "Z Axis (XY Plane)" };
+							ImGui::Combo("Slice Axis", &pipeline.getConfig().sliceAxis, sliceAxes, IM_ARRAYSIZE(sliceAxes));
+							ImGui::SliderFloat("Slice Position", &pipeline.getConfig().slicePosition, 0.0f, 1.0f, "%.3f");
+
+							const char* isolines = pipeline.getConfig().unsignedMeshDistance ? "Distance Isolines" : "SDF Isolines & Sign";
+							const char* sliceModes[] = { isolines, "Absolute Error Heatmap |JFA - Ref|" };
+							if (ImGui::Combo("Slice View Mode", &pipeline.getConfig().sliceViewMode, sliceModes, IM_ARRAYSIZE(sliceModes)))
+							{
+								if (pipeline.getConfig().sliceViewMode == 1 && !pipeline.getLastSdfStats().hasReferenceComparison)
+								{
+									pipeline.runReferenceComparison();
+								}
 							}
 						}
 					}
@@ -455,6 +706,54 @@ int main(int argc, char* argv[])
 				{
 					if (ImGui::BeginChild("RenderTabScroll", ImVec2(0.0f, 0.0f)))
 					{
+						if (scenes[currentSceneIndex].hasDynamicObject)
+						{
+							auto& config = pipeline.getConfig();
+							using Object = renderer::PathTracerPipeline::DynamicObject;
+							int object = static_cast<int>(config.dynamicObject);
+							if (ImGui::Combo("Dynamic object", &object, "Moving mesh\0Stretching box\0"))
+								config.dynamicObject = static_cast<Object>(object);
+							const int dynResValues[] = { 24, 32, 48, 64, 96, 128 };
+							const char* dynResLabels[] = {
+								"24 x 24 x 24",
+								"32 x 32 x 32",
+								"48 x 48 x 48",
+								"64 x 64 x 64",
+								"96 x 96 x 96",
+								"128 x 128 x 128"
+							};
+							int dynResIdx = 2;
+							int bestDiff = std::abs(config.dynamicResolution - dynResValues[dynResIdx]);
+							for (int i = 0; i < IM_ARRAYSIZE(dynResValues); ++i)
+							{
+								const int diff = std::abs(config.dynamicResolution - dynResValues[i]);
+								if (diff < bestDiff)
+								{
+									bestDiff = diff;
+									dynResIdx = i;
+								}
+							}
+							if (ImGui::Combo("Dynamic resolution", &dynResIdx, dynResLabels, IM_ARRAYSIZE(dynResLabels)))
+								config.dynamicResolution = dynResValues[dynResIdx];
+							ImGui::SliderFloat("Dynamic volume size (m)", &config.dynamicGridSize,
+								0.5f, 12.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+							if (config.dynamicObject == Object::MovingMesh)
+							{
+								ImGui::Checkbox("Pause dynamic object", &config.pauseDynamicObject);
+								ImGui::Checkbox("Use dynamic mesh for reference shadows", &config.useDynamicReference);
+								if (ImGui::Button("Clear camera observations")) pipeline.clearDynamicCapture();
+								if (ImGui::Button("Restart dynamic experiment")) pipeline.restartDynamicExperiment();
+							}
+							else
+							{
+								ImGui::SliderFloat("Box thickness (mm)", &pipeline.getConfig().boxThicknessMm,
+									0.1f, 100.0f, "%.1f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
+								ImGui::Checkbox("Use fixed box pose", &pipeline.getConfig().fixedBoxPose);
+							}
+						}
+						ImGui::Checkbox("Show SDF volume corners", &pipeline.getConfig().showVolumeBounds);
+						if (ImGui::IsItemHovered())
+							ImGui::SetTooltip("Cyan marks the static volume. Pink marks the dynamic volume.");
 						ImGui::SeparatorText("Path Tracer Settings");
 						if (ImGui::SliderInt("Bounces", &pipeline.getConfig().rayBounces, 1, 8))
 						{
@@ -464,11 +763,6 @@ int main(int argc, char* argv[])
 						{
 							pipeline.resetAccumulation();
 						}
-						if (ImGui::Checkbox("Mesh Casts Shadows", &pipeline.getConfig().enableMeshShadows))
-						{
-							pipeline.resetAccumulation(true);
-						}
-
 						ImGui::SeparatorText("Denoising & Accumulation");
 						if (ImGui::Checkbox("Enable SVGF Denoiser", &pipeline.getConfig().enableDenoising))
 						{
@@ -494,11 +788,9 @@ int main(int argc, char* argv[])
 								"Surface Albedo"
 							};
 							ImGui::Combo("View Mode", &pipeline.getConfig().debugView, debugViewNames, IM_ARRAYSIZE(debugViewNames));
-							if (ImGui::SliderInt("À-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5))
-							{
-								pipeline.resetAccumulation(true);
-							}
-							ImGui::SliderFloat("Temporal Alpha", &pipeline.getConfig().temporalAlpha, 0.05f, 0.5f, "%.2f");
+							ImGui::SliderInt("\xC3\x80-Trous Iterations", &pipeline.getConfig().atrousIterations, 0, 5, "%d", ImGuiSliderFlags_AlwaysClamp);
+							ImGui::SliderFloat("Temporal Alpha", &pipeline.getConfig().temporalAlpha,
+								renderer::PathTracerPipeline::Config::minViewerTemporalAlpha, 0.5f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
 							ImGui::SliderInt("History Fix Frames", &pipeline.getConfig().historyFixFrames, 0, 8);
 							ImGui::SliderFloat("Max Radius Scale", &pipeline.getConfig().maxFilterRadiusScale, 1.0f, 8.0f, "%.1f");
 							ImGui::SliderFloat("Normal Sensitivity", &pipeline.getConfig().phiNormal, 4.0f, 128.0f, "%.1f");
@@ -580,11 +872,11 @@ int main(int argc, char* argv[])
 						}
 
 						bool orientationChanged = false;
-						if (ImGui::SliderFloat("Yaw", &camera.yaw, -360.0f, 360.0f, "%.1f°"))
+						if (ImGui::SliderFloat("Yaw", &camera.yaw, -360.0f, 360.0f, "%.1f\xC2\xB0"))
 						{
 							orientationChanged = true;
 						}
-						if (ImGui::SliderFloat("Pitch", &camera.pitch, -89.0f, 89.0f, "%.1f°"))
+						if (ImGui::SliderFloat("Pitch", &camera.pitch, -89.0f, 89.0f, "%.1f\xC2\xB0"))
 						{
 							orientationChanged = true;
 						}
@@ -606,7 +898,7 @@ int main(int argc, char* argv[])
 						}
 
 						ImGui::SeparatorText("Optics & Projection");
-						if (ImGui::SliderFloat("FOV", &camera.fov, 20.0f, 100.0f, "%.1f°"))
+						if (ImGui::SliderFloat("FOV", &camera.fov, 20.0f, 100.0f, "%.1f\xC2\xB0"))
 						{
 							camera.updateMatrix(windowWidth, windowHeight);
 							pipeline.resetAccumulation();
@@ -904,7 +1196,7 @@ int main(int argc, char* argv[])
 			lastScreenshotPath = std::filesystem::absolute(filename).string();
 		}
 
-		if (isTestMode && (testFrames == 19 || testFrames == 39 || testFrames == 59 || testFrames == 79 || testFrames == 99))
+		if (isTestMode && (testFrames == 19 || testFrames == 39 || testFrames == 59 || testFrames == 79 || testFrames == 99 || testFrames == 119))
 		{
 			std::vector<unsigned char> pixels(windowWidth * windowHeight * 4);
 			glReadPixels(0, 0, windowWidth, windowHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
@@ -914,8 +1206,11 @@ int main(int argc, char* argv[])
 				sum += (pixels[i] + pixels[i + 1] + pixels[i + 2]) / (3.0 * 255.0);
 			}
 			double avg = sum / (windowWidth * windowHeight);
-			int scIdx = (testFrames == 19) ? 0 : ((testFrames == 39) ? 1 : ((testFrames == 59) ? 2 : ((testFrames == 79) ? 3 : 4)));
-			std::cout << "Scene " << (scIdx + 1) << " (" << scenes[scIdx].name << ") Average Brightness: " << avg << std::endl;
+			int scIdx = testFrames / 20;
+			if (scIdx >= 0 && scIdx < static_cast<int>(scenes.size()))
+			{
+				std::cout << "Scene " << (scIdx + 1) << " (" << scenes[scIdx].name << ") Average Brightness: " << avg << std::endl;
+			}
 
 			std::string ppmName = "scene" + std::to_string(scIdx + 1) + ".ppm";
 			std::ofstream ofs(ppmName, std::ios::binary);
@@ -985,15 +1280,4 @@ int main(int argc, char* argv[])
 			smoothedIdleMs = 0.0f;
 		}
 	}
-
-	// Cleanup
-	ImGui_ImplOpenGL3_Shutdown();
-	ImGui_ImplSDL3_Shutdown();
-	ImGui::DestroyContext();
-
-	SDL_GL_DestroyContext(glContext);
-	SDL_DestroyWindow(window);
-	SDL_Quit();
-
-	return 0;
 }
