@@ -863,6 +863,85 @@ void testMeshToSdfGenerator()
 
     std::cout << "PASS: mesh-to-SDF generator validation across Exact, JfaVoxelShell, JfaGBufferSplat, and JfaCameraGBuffer\n";
 }
+
+void testSponzaMeshShellOcclusion()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    config.rayBounces = 2;
+    config.enableFxaa = false;
+    config.demodulateAlbedo = false;
+
+    auto scenes = renderer::getPredefinedScenes();
+    auto scene = scenes.back();
+    scene.hasDynamicObject = false;
+    scene.sdfTextureResolution = 128;
+    scene.unsignedMeshDistance = true;
+    scene.showTexturedMeshes = true;
+
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
+
+    // Place the camera in the upper gallery corridor beside the solid parapet wall.
+    renderer::Camera camera(glm::vec3(-5.0f, 4.45f, -2.95f));
+    camera.yaw = 0.0f;
+    camera.pitch = -14.0f;
+    camera.updateVectors();
+    camera.updateMatrix(width, height);
+
+    pipeline.restartSampling(0);
+    for (int f = 0; f < 24; ++f)
+    {
+        pipeline.render(camera, 0.0, scene);
+    }
+    const auto gallery = pipeline.readLighting(Pipeline::LightingStage::Filtered);
+
+    auto regionLuma = [&](int x0, int x1, int y0, int y1) {
+        double sum = 0.0;
+        int count = 0;
+        for (int y = y0; y < y1; ++y)
+        {
+            for (int x = x0; x < x1; ++x)
+            {
+                const glm::vec4& c = gallery[static_cast<size_t>(y) * width + x];
+                sum += 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+                ++count;
+            }
+        }
+        return count > 0 ? static_cast<float>(sum / count) : 0.0f;
+    };
+
+    // In OpenGL bottom-up coordinates, rows 4..18 cover the foreground gallery floor.
+    const float midFloorLuma = regionLuma(width * 30 / 100, width * 48 / 100, 4, 18);
+    const float parapetBaseLuma = regionLuma(width * 55 / 100, width * 72 / 100, 4, 18);
+    require(midFloorLuma > 0.002f, "The upper gallery floor received no indirect light.");
+    require(parapetBaseLuma < midFloorLuma * 1.35f,
+        "Indirect bounce rays leaked courtyard light through the solid parapet wall.");
+
+    // Check that directly lit atrium surfaces are not self-occluded at zero bounces.
+    pipeline.getConfig().rayBounces = 1;
+    camera.position = glm::vec3(-5.0f, 2.3f, 0.0f);
+    camera.yaw = 0.0f;
+    camera.pitch = 10.0f;
+    camera.updateVectors();
+    camera.updateMatrix(width, height);
+    pipeline.restartSampling(0);
+    for (int f = 0; f < 8; ++f)
+    {
+        pipeline.render(camera, 0.0, scene);
+    }
+    const auto atrium = pipeline.readLighting(Pipeline::LightingStage::Filtered);
+    float peakAtriumLuma = 0.0f;
+    for (const auto& c : atrium)
+    {
+        peakAtriumLuma = std::max(peakAtriumLuma, 0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b);
+    }
+    require(peakAtriumLuma > 0.30f, "Mesh surfaces self-occluded direct atrium lighting against their SDF shell.");
+    checkGl();
+    std::cout << "PASS: Sponza mesh shell escape prevents parapet light leakage and self-occlusion\n";
+}
 }
 
 int main()
@@ -891,6 +970,7 @@ int main()
         testGlobalGeometrySelection();
         testStaticAccumulationConvergence();
         testMeshToSdfGenerator();
+        testSponzaMeshShellOcclusion();
         checkGl();
     }
     catch (const std::exception& error)
