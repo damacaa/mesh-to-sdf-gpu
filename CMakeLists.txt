@@ -123,6 +123,12 @@ if(TFM_BUILD_BENCHMARKS)
     target_compile_definitions(tfm_lighting_benchmark PRIVATE
         $<TARGET_PROPERTY:tfm_pathtracer,COMPILE_DEFINITIONS>)
     target_link_libraries(tfm_lighting_benchmark PRIVATE SDL3::SDL3 glad OpenGL::GL)
+    add_executable(tfm_sdf_benchmark tests/sdf_benchmark.cpp ${BENCHMARK_RENDER_SOURCES})
+    target_include_directories(tfm_sdf_benchmark PRIVATE
+        $<TARGET_PROPERTY:tfm_pathtracer,INCLUDE_DIRECTORIES>)
+    target_compile_definitions(tfm_sdf_benchmark PRIVATE
+        $<TARGET_PROPERTY:tfm_pathtracer,COMPILE_DEFINITIONS>)
+    target_link_libraries(tfm_sdf_benchmark PRIVATE SDL3::SDL3 glad OpenGL::GL)
     enable_testing()
     add_executable(tfm_lighting_metrics_tests tests/lighting_metrics_tests.cpp)
     target_include_directories(tfm_lighting_metrics_tests PRIVATE include third-party)
