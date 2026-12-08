@@ -1,14 +1,149 @@
 \clearpage
 \section{Conclusiones y Trabajo futuro}
+\label{sec:conclusiones}
 
-\subsection{Conclusiones}
+\subsection{Síntesis de resultados y cumplimiento de objetivos}
+\label{sec:sintesis_objetivos}
 
-Las conclusiones se formularán en la PEC~4 a partir de la evaluación comparativa y del contraste con las hipótesis del trabajo.
+Este trabajo ha diseñado, implementado y evaluado en GPU métodos de generación de campos de distancia con signo (SDF) volumétricos a partir de mallas poligonales sin depender de extensiones de trazado de rayos acelerado por hardware. El estudio responde a la disyuntiva central planteada en el capítulo~\ref{sec:introduccion}: qué se gana y qué se pierde al sustituir el cálculo exhaustivo punto-triángulo por la propagación mediante \textit{Jump Flooding Algorithm} (JFA) en tres dimensiones bajo distintas estrategias de captura superficial.
 
-\subsection{Seguimiento de la planificación}
+Las conclusiones experimentales se resumen en tres ideas principales:
+\begin{enumerate}
+  \item \textbf{El cálculo exacto directo no escala a escenas reales, pero conserva utilidad en mallas triviales y como referencia.} Su complejidad $\mathcal{O}(V^3 \cdot N_{\text{tris}})$ hace inviable la generación interactiva en arquitectura densa ($4{,}50\ \text{s}$ sin signo y $10{,}08\ \text{s}$ con signo en Crytek Sponza a $128^3$; $30{,}13\ \text{s}$ sin signo a $256^3$). No obstante, por debajo de $\sim 200$ triángulos a $128^3$ supera a JFA en velocidad ($0{,}85$--$3{,}19\ \text{ms}$), apenas consume memoria temporal y constituye una referencia exacta validada frente a soluciones analíticas ($\text{MAE} \le 10^{-6}\ \text{mm}$ en el cubo de control).
+  \item \textbf{La voxelización superficial (\texttt{JfaVoxelShell}) ofrece el mejor compromiso general entre velocidad y fidelidad.} Logra aceleraciones de $18{,}25\times$ en Suzanne ($128^3$) y entre $176\times$ y $470\times$ en Sponza, manteniendo el error medio muy por debajo de un vóxel ($\text{MAE} \le 0{,}0225\,\Delta x$ en todas las mallas) y una iluminación prácticamente idéntica a la referencia ($\text{SSIM} \ge 0{,}9997$ a $128^3$). Sus principales costes son la elevada VRAM temporal durante la construcción ($1\,112$--$1\,688\ \text{MiB}$ a $256^3$), la curva en U de la siembra frente a triángulos muy grandes o escenas muy densas, la necesidad de empaquetar un SSBO y el límite de $2^{20}-1 = 1\,048\,575$ triángulos.
+  \item \textbf{La captura basada en G-Buffer (\texttt{JfaGBufferSplat} y \texttt{JfaCameraGBuffer}) intercambia cobertura interior por coste estable y desacoplamiento del \textit{pipeline}.} Mantiene un tiempo de captura casi constante ($\sim 0{,}4\ \text{ms}$ a $128^3$ entre $12$ y $262\,266$ triángulos), evita el SSBO y el límite de triángulos, permite actualizar volúmenes dinámicos locales en $0{,}16$--$0{,}39\ \text{ms}$ por fotograma ($48^3$--$64^3$) y admite de forma nativa geometría definida únicamente en GPU. Su limitación estructural es la visibilidad: seis vistas exteriores omiten interiores cerrados como el atrio de Sponza ($\text{MAE} = 0{,}68$--$2{,}14\,\Delta x$).
+\end{enumerate}
 
-En la entrega final se valorará el grado de cumplimiento de los hitos y se documentarán las desviaciones respecto a la planificación.
+En relación con el objetivo general y los seis objetivos específicos definidos en el capítulo~\ref{sec:introduccion}, la Tabla~\ref{tab:cumplimiento_objetivos} certifica su cumplimiento íntegro.
 
-\subsection{Líneas de futuro}
+\begin{table}[htbp]
+  \centering
+  \footnotesize
+  \caption{Grado de cumplimiento de los objetivos específicos del TFM.}
+  \label{tab:cumplimiento_objetivos}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}c|c|>{\raggedright\arraybackslash}p{45mm}|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Obj. & \textbf{Estado} & \textbf{Artefacto / evidencia} & \textbf{Verificación principal} \\ \hline
+    OE1 & Cumplido & Aplicación modular C++20 / OpenGL~4.6 / SDL3 con SVGF, STBN e ImGui & Seis escenas operativas a $107$--$2\,513\ \text{FPS}$ eq. ($960\times 540$); pruebas \texttt{render\_tests} en verde. \\ \hline
+    OE2 & Cumplido & Muestreo trilineal en \texttt{sdf\_raymarching.frag} con bisección y volumen dinámico & Sombras suaves, oclusión ambiental y rebote indirecto integrados en mallas estáticas y dinámicas (sección~\ref{sec:res_iluminacion}). \\ \hline
+    OE3 & Cumplido & \texttt{ExactBaseline} (\texttt{sdf\_exact\_baseline.comp}) con \textit{tiling} y ángulos sólidos & Validado frente a cubo ($\text{MAE} \le 10^{-6}\ \text{mm}$) y esferas (error máximo igual a la sagita teórica, sección~\ref{sec:res_analitica}). \\ \hline
+    OE4 & Cumplido & Tres modos JFA 3D (\texttt{JfaVoxelShell}, \texttt{JfaGBufferSplat}, \texttt{JfaCameraGBuffer}) y votación axial & Tres variantes ($\text{JFA}$, $\text{JFA}+1$, $1+\text{JFA}$), acumulación multivista y lámina fina para objetos dinámicos (secciones~\ref{sec:res_escalabilidad}--\ref{sec:res_dinamico}). \\ \hline
+    OE5 & Cumplido & Selector interactivo, inspector de cortes 2D e instrumentación GPU & Isolíneas, mapas de calor de error absoluto y desglose asíncrono por etapa mediante \texttt{GL\_TIMESTAMP}. \\ \hline
+    OE6 & Cumplido & Banco reproducible \texttt{tfm\_sdf\_benchmark} y guion \texttt{analyze\_sdf\_benchmark.py} & Batería completa en \texttt{Release} (tiempos, VRAM, error, cuantización e iluminación a $256\ \text{SPP}$, capítulo~\ref{sec:resultados}). \\ \hline
+  \end{tabularx}
+\end{table}
 
-El diseño identifica la generación de campos compartidos para varios objetos móviles como una posible línea de trabajo. En la PEC~4 se revisarán esta y otras extensiones a partir de las limitaciones observadas.
+\subsection{Guía práctica de selección: qué técnica utilizar en cada situación}
+\label{sec:guia_seleccion}
+
+Los resultados demuestran que \textbf{no existe un único generador óptimo para todos los escenarios} de un motor gráfico o videojuego. La elección adecuada depende del número y tamaño de los triángulos, de si la escena presenta interiores ocluidos, de si la geometría es estática, rígida o deformable y de si los triángulos finales existen en CPU o se generan exclusivamente en GPU. La Tabla~\ref{tab:guia_seleccion} recoge la recomendación concreta para cada situación.
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Guía práctica de selección del método de generación de SDF según el escenario de uso.}
+  \label{tab:guia_seleccion}
+  \begin{tabularx}{\textwidth}{|>{\bfseries\raggedright\arraybackslash}p{25mm}|>{\raggedright\arraybackslash}p{24mm}|>{\raggedright\arraybackslash}p{19mm}|>{\raggedright\arraybackslash}p{18mm}|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Situación / tipo de geometría & \textbf{Técnica recomendada} & \textbf{Modo / formato} & \textbf{Frecuencia y coste ref.} & \textbf{Justificación y precauciones} \\ \hline
+    Mallas muy simples ($N < 200$--$300$ tris) o primitivas facetadas & \texttt{ExactBaseline} & Con signo (si es cerrada), \texttt{GL\_R16F} & Una vez o bajo demanda ($0{,}9$--$3{,}2\ \text{ms}$ a $128^3$) & Más rápido que JFA en bajo conteo poligonal, error nulo, sin VRAM temporal de propagación y sin penalización por triángulos grandes. \\ \hline
+    Escenas estáticas complejas, arquitectura e interiores (ej. Sponza) & \texttt{JfaVoxelShell} ($\text{JFA}+1$ o \texttt{Standard}) & Sin signo ($0{,}55\,\Delta x$ en trazado), \texttt{GL\_R16F} & Una vez al cargar ($18{,}7\ \text{ms}$ a $128^3$; $171\ \text{ms}$ a $256^3$) & Garantiza cobertura completa de interiores ($\text{MAE}=0{,}0008\,\Delta x$). Liberar los \textit{buffers} temporales tras construir ($4$ o $32\ \text{MiB}$ residentes). Conviene subdividir polígonos muy extensos. \\ \hline
+    Objetos estáticos cerrados con concavidades (ej. estatuas, Suzanne) & \texttt{JfaVoxelShell} ($\text{JFA}+1$) & Con signo (votación axial 6 dir.), \texttt{GL\_R16F} & Una vez al cargar ($0{,}9\ \text{ms}$ a $64^3$; $8{,}9\ \text{ms}$ a $128^3$) & Captura cavidades ocultas (cuencas oculares, pliegues) con $>99{,}99$\,\% de coincidencia de signo e iluminación indistinguible ($\text{SSIM}\ge 0{,}9997$). \\ \hline
+    Objetos dinámicos rígidos con malla disponible en CPU & \texttt{JfaVoxelShell} en espacio local & Con signo, \texttt{GL\_R16F} ($64^3$--$128^3$) & Una vez al cargar; \textbf{$0{,}00\ \text{ms}$/frame} en ejecución & Basta transformar cada rayo al sistema local $\mathbf{R}^{\mathsf{T}}(\mathbf{p}-\mathbf{c})$. Evita huecos por oclusión, coste JFA por fotograma y aparición repentina de sombras. \\ \hline
+    Objetos rígidos de altísima densidad ($N > 10^5$ o $>10^6$), polígonos enormes o sin SSBO & \textbf{Híbrido propuesto:} \texttt{JfaGBufferSplat} + \texttt{JfaCameraGBuffer} + \textit{dirty flag}$^*$ & Normal local (6+ vistas), \texttt{GL\_R16F} ($64^3$--$128^3$) & Inicial: $0{,}6$--$8{,}2\ \text{ms}$; luego $\sim 0{,}02\ \text{ms}$ si no hay nuevas semillas & Evita el SSBO ($24\ \text{MiB}$ en Sponza), el empaquetado CPU ($7$--$8\ \text{ms}$) y el límite de $1\,048\,575$ triángulos. Seis vistas eliminan el mal arranque de una vista ($136{,}7 \to 0{,}74\ \text{mm}$). \\ \hline
+    Objetos deformables y geometría solo en GPU (\textit{skinning}, viento, teselación, recortes alfa) & \texttt{JfaCameraGBuffer} (sin extra \textit{draws}) o \texttt{JfaGBufferSplat} (6 vistas) & Lámina fina ($0{,}9\,\Delta x$) en cámara; \texttt{GL\_R16F} ($48^3$--$64^3$) & Cada fotograma: $0{,}16$--$0{,}35\ \text{ms}$ (cámara) o $\sim 0{,}5$--$0{,}6\ \text{ms}$ (6 vistas) & No se pueden reutilizar semillas de poses anteriores. La captura de cámara no añade llamadas de dibujo y soporta \textit{vertex shaders} y \textit{alpha mask}, pero omite caras traseras; usar 6 vistas si se exige sombra trasera desde el fotograma~1. \\ \hline
+    Calibración, validación numérica y generación \textit{offline} exacta & \texttt{ExactBaseline} & Con/sin signo, \texttt{GL\_R32F} & Fuera de línea (particionado en bloques $Z$ si $N$ es alto) & Única opción libre de error de aproximación Voronoi y de cuantización \textit{half-float}. En mallas densas debe dividirse en bloques para no activar el \textit{watchdog} de la GPU. \\ \hline
+  \end{tabularx}
+  \par\vspace{1mm}{\raggedright\scriptsize $^*$ Síntesis arquitectónica recomendada a partir de las etapas medidas por separado; su integración unificada con contador atómico se propone como trabajo futuro (sección~\ref{sec:trabajo_futuro}).\par}
+\end{table}
+
+\subsubsection{Criterios complementarios de configuración}
+
+Junto a la elección del generador, las mediciones permiten fijar cinco reglas prácticas aplicables directamente en producción:
+\begin{itemize}
+  \item \textbf{Formato \texttt{GL\_R16F} por defecto en tiempo real.} Reduce a la mitad la memoria residente y acelera ligeramente el muestreo trilineal, con un $100$\,\% de coincidencia de signo, error puro de cuantización menor de $0{,}010\,\Delta x$ y diferencia de iluminación despreciable ($\text{SSIM} = 0{,}9999$ en Sponza a $256^3$). Reservar \texttt{GL\_R32F} únicamente para referencias numéricas o dominios de gran escala donde importen distancias lejanas con alta precisión absoluta.
+  \item \textbf{Variante $\text{JFA}+1$ en volúmenes estáticos y \texttt{Standard} bajo presupuesto estricto.} $\text{JFA}+1$ aporta el menor error de forma sistemática ($2$--$8$\,\% menos MAE que \texttt{Standard}); en volúmenes dinámicos actualizados cada fotograma, \texttt{Standard} ahorra una pasada de propagación ($16$--$25$\,\%) sin impacto visual apreciable en iluminación ($\Delta\text{RMSE} < 10^{-4}$). Debe descartarse $1+\text{JFA}$ cuando la capa inicial de semillas ya cubre un radio de $1{,}75\,\Delta x$.
+  \item \textbf{Resolución según el papel del volumen.} Combinar mallas PBR rasterizadas para visibilidad primaria con consultas SDF para sombras y rebotes indirectos permite emplear $128^3$ en escenas arquitectónicas completas ($\text{SSIM} = 0{,}909$ frente a $256^3$, a $120\ \text{FPS}$ en Sponza) y $48^3$--$64^3$ en volúmenes dinámicos locales ($0{,}16$--$0{,}39\ \text{ms}$ por fotograma). Elevar un volumen dinámico a $96^3$ o $128^3$ multiplica su coste a $2{,}4$--$8{,}4\ \text{ms}$ por el dominio de las pasadas JFA.
+  \item \textbf{Geometría exclusiva de GPU frente a mallas estáticas.} Cuando la forma final de un objeto solo existe tras la rasterización (animación esquelética o \textit{skinning}, \textit{morph targets}, desplazamiento de vegetación o telas en \textit{vertex shader}, teselación, \textit{mesh shaders}, recortes alfa de follaje o geometría procedimental como el shader \texttt{stretching\_\allowbreak box.vert}), los métodos basados en G-Buffer evitan el pase adicional de horneado a SSBO y respetan automáticamente los descartes por textura alfa. En cambio, para entornos con interiores cerrados, la voxelización directa sigue siendo indispensable.
+  \item \textbf{Criterio de signo en observaciones parciales.} Si un objeto solo dispone de una vista de cámara (o es deformable y se reconstruye cada fotograma), la lámina fina con signo ($h_{\text{slab}}=0{,}9\,\Delta x$) evita clasificar como sólido el espacio oculto trasero (reduciendo el MAE a menos de la mitad: $61{,}1$ frente a $136{,}7\ \text{mm}$). Cuando es posible acumular dos o más vistas opuestas de un sólido rígido, la orientación por normal local resulta claramente superior ($2{,}78$ frente a $14{,}28\ \text{mm}$ con dos vistas; $0{,}74\ \text{mm}$ con seis).
+\end{itemize}
+
+En síntesis, la arquitectura híbrida más equilibrada para un motor interactivo combina \textbf{\texttt{JfaVoxelShell} precalculado para la arquitectura estática y los objetos rígidos conocidos}, con \textbf{inicialización por atlas ortográfico de seis vistas (\texttt{JfaGBufferSplat}) refinada incrementalmente por la cámara (\texttt{JfaCameraGBuffer}) y recálculo JFA activado por bandera de cambios (\textit{dirty flag})} para objetos rígidos muy complejos o generados en GPU, reservando la reconstrucción por fotograma con lámina fina para geometría deformable.
+
+\subsection{Valoración del impacto en sostenibilidad, ético-social y de diversidad}
+\label{sec:impacto_final}
+
+Al concluir la evaluación experimental, conviene contrastar las previsiones de impacto recogidas en la sección~\ref{sec:introduccion}:
+\begin{itemize}
+  \item \textbf{Sostenibilidad y eficiencia de recursos.} La solución funciona íntegramente mediante \textit{compute shaders} estándar de OpenGL~4.6 sin requerir núcleos propietarios de trazado de rayos por hardware, ampliando la vida útil potencial de GPU anteriores. Las mediciones cuantifican con transparencia el compromiso de recursos: el formato \texttt{GL\_R16F} reduce un $50$\,\% la memoria residente y JFA reduce hasta $470\times$ el tiempo de cómputo en Sponza a $128^3$, pero a costa de $160$--$1\,688\ \text{MiB}$ de VRAM temporal durante la generación. Dado que no se han realizado mediciones con vatímetro ni instrumentación de consumo energético, no se afirma una reducción demostrada de consumo eléctrico ni de emisiones.
+  \item \textbf{Impacto ético-social y reproducibilidad.} Todo el código fuente, los shaders, la documentación y el banco automatizado \texttt{tfm\_sdf\_benchmark} se mantienen documentados en un repositorio público con atribución explícita de bibliotecas, modelos 3D (tabla~\ref{tab:inventario_assets}) y herramientas de inteligencia artificial (\path{docs/internal/declaracion_recursos_ia.md}), facilitando la auditoría independiente y la reutilización académica. La memoria se publica bajo licencia Creative Commons \texttt{CC BY-NC-ND 3.0 ES}.
+  \item \textbf{Diversidad y accesibilidad técnica.} El trabajo no recopila datos personales ni realiza estudios con participantes. La necesidad de una GPU dedicada compatible con OpenGL~4.6 ---y de al menos $2\ \text{GiB}$ de VRAM libre si se generan volúmenes JFA a $256^3$--- restringe el acceso en equipos de gama baja o gráficos integrados; por ello se documentan explícitamente las configuraciones ligeras ($32^3$--$64^3$ y volúmenes dinámicos de $24^3$--$48^3$) y las optimizaciones de memoria necesarias en la sección~\ref{sec:trabajo_futuro}.
+\end{itemize}
+
+\subsection{Seguimiento de la planificación y gestión de riesgos}
+\label{sec:seguimiento_planificacion}
+
+El seguimiento del proyecto se llevó a cabo a lo largo del semestre (dedicación estimada de $20$ horas semanales, $\sim 300$ horas totales correspondientes a $12$ créditos ECTS) mediante tablero Personal Kanban, control de versiones Git con \textit{Conventional Commits} y revisiones por hito con el Tutor/a de TF. La Tabla~\ref{tab:seguimiento_cronograma} compara las fechas planificadas inicialmente (tabla~\ref{tab:cronograma}) con la ejecución real observada en el historial del repositorio.
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Seguimiento de la planificación: comparación entre hitos previstos y ejecución real.}
+  \label{tab:seguimiento_cronograma}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}c|>{\raggedright\arraybackslash}p{42mm}|c|c|c|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} Fase & \textbf{Actividad / hito} & \textbf{Previsto} & \textbf{Real} & \textbf{Estado} & \textbf{Observaciones} \\ \hline
+    PEC~1 & Definición, ficha y capítulo~1 & 11/10/2026 & 11/10/2026 & En plazo & Alcance, objetivos OE1--OE6, riesgos y cronograma aprobados. \\ \hline
+    PEC~2 & Estado del arte (cap.~2), metodología (cap.~3) y visor con SVGF/STBN (OE1, OE2 prel.) & 08/11/2026 & 08/11/2026 & En plazo & Se añadió además el banco reproducible \texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark} y vídeo demostrativo. \\ \hline
+    PEC~3 & Empaquetado SSBO, \texttt{ExactBaseline} (OE3) y JFA 3D (OE4) & 23/11/2026 & 20/11/2026 & Adelantado ($-3\ \text{d}$) & Requirió iteración extra para sustituir planos tangentes por votación axial en 6 direcciones. \\ \hline
+    PEC~3 & Inspector 2D (OE5), volumen dinámico Sponza, diseño (cap.~4) y entrega alfa & 29/11/2026 & 29/11/2026 & En plazo & Etiqueta \texttt{pec-3} publicada con ejecutable, vídeo, estabilización SVGF y consultas \texttt{GL\_\allowbreak TIMESTAMP}. \\ \hline
+    PEC~4 & Batería experimental final y recogida de datos (OE6) & 08/12/2026 & 06/12/2026 & Adelantado ($-2\ \text{d}$) & Desarrollo y ejecución en \texttt{Release} de \texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark} y \texttt{analyze\_\allowbreak sdf\_\allowbreak benchmark.py}. \\ \hline
+    PEC~4 & Análisis, discusión (cap.~5), conclusiones (cap.~6) y consolidación de la memoria & 18/12/2026 & 06/12/2026$^*$ & En curso / adelantado & Borrador definitivo compilado; queda margen amplio para revisión tras comentarios del Tutor/a de TF. \\ \hline
+    PEC~4 & Paquete \textit{Gold Master}, tráiler, vídeo de defensa, cesión y depósito & 23/12/2026 & Pendiente & Margen activo & Se dispone de $17$ días de margen para publicar ejecutables, grabar vídeos y formalizar el registro UOC. \\ \hline
+  \end{tabularx}
+  \par\vspace{1mm}{\raggedright\scriptsize $^*$ Fecha de elaboración y compilación de la memoria técnica completa con resultados experimentales definitivos.\par}
+\end{table}
+
+\subsubsection{Desviaciones relevantes y decisiones de adaptación}
+
+Aunque todos los hitos de entrega se mantuvieron en plazo, la ejecución real requirió seis adaptaciones técnicas justificadas:
+\begin{enumerate}
+  \item \textbf{Reemplazo de reconstrucción por planos tangentes (\texttt{20/11/2026}).} En la PEC~3 se exploró almacenar planos tangentes auxiliares (\texttt{t\_surfacePlanes}) para mejorar el detalle subvóxel de JFA, lo que introdujo huecos de trazado. Se decidió retirar dicha estructura, volver a una única lectura trilineal por paso y añadir selección atómica subvóxel en 32 bits junto con la votación axial de signo en seis direcciones.
+  \item \textbf{Corrección de artefactos en mallas abiertas de Sponza (\texttt{20--28/11/2026}).} Una moldura interior con normales invertidas generó falsos techos con $4/6$ votos en modo con signo, y los relieves salientes causaban auto-oclusión y halos al rasterizar mallas PBR. Se incorporó la protección por normal local para votos ambiguos, el modo sin signo con espesor de $0{,}55\,\Delta x$ y la comprobación de holgura respecto al plano tangente propio en el shader de sombras, cubierto por la prueba de regresión \texttt{testSponzaMeshShellOcclusion}.
+  \item \textbf{Ampliación controlada del experimento dinámico (\texttt{20--29/11/2026}).} Para evaluar con mayor rigor \texttt{JfaCameraGBuffer}, se incorporó la rotación de $180^\circ$ del objeto móvil (\texttt{MovingMesh}), el oclusor deformable en \textit{vertex shader} (\texttt{StretchingBox}) y la instrumentación asíncrona por etapas (\texttt{GL\_TIMESTAMP}), manteniendo el calendario de la PEC~3 sin recortar la evaluación estática.
+  \item \textbf{Estabilización de sombras móviles en SVGF (\texttt{28--29/11/2026}).} Al activar el objeto móvil aparecieron parpadeos y estelas de sombra. Se limitaron muestras atípicas brillantes, se añadió recorte de historial ante cambios coherentes de irradiancia y se fijó $\alpha = 0{,}15$ por defecto (permitiendo ajustar el deslizador desde $0{,}05$).
+  \item \textbf{Referencia particionada frente al \textit{watchdog} de GPU (\texttt{06/12/2026}).} Un único despacho de \texttt{ExactBaseline} sobre Sponza a $128^3$ o $256^3$ ($4{,}5$--$30{,}1\ \text{s}$) arriesgaba reiniciar el controlador \texttt{amdgpu}. Se diseñó una guarda adaptativa y una variante particionada en bloques $Z$ dentro de \texttt{tfm\_sdf\_benchmark} (diferencia máxima verificada de $0{,}0\ \text{m}$), lo que permitió medir el error exacto hasta $256^3$ sin signo y $128^3$ con signo sin tocar el código de producción.
+  \item \textbf{Compilación dedicada en \texttt{Release} y ajuste de conteo en Sponza (\texttt{06/12/2026}).} La comprobación previa detectó que el directorio de trabajo habitual \path{build/} estaba configurado en modo \texttt{Debug} (inflando el empaquetado CPU de Sponza de $7$ a $175\ \text{ms}$). Se creó una compilación separada en \texttt{Release} (\path{build/release/}) para todas las cifras definitivas y se documentó el descarte de un triángulo degenerado en \texttt{sponza.glb} ($262\,267 \to 262\,266$).
+\end{enumerate}
+
+\subsubsection{Reevaluación de los riesgos iniciales}
+
+La Tabla~\ref{tab:reevaluacion_riesgos} revisa los cinco riesgos catalogados en la PEC~1 (tabla~\ref{tab:riesgos}).
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \caption{Estado final y eficacia de las mitigaciones sobre los riesgos identificados en la PEC~1.}
+  \label{tab:reevaluacion_riesgos}
+  \begin{tabularx}{\textwidth}{|>{\bfseries}c|>{\raggedright\arraybackslash}p{31mm}|c|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} ID & \textbf{Riesgo inicial} & \textbf{Materializado} & \textbf{Mitigación aplicada y resultado final} \\ \hline
+    R1 & Consumo excesivo de VRAM por volúmenes y auxiliares & \textbf{Parcialmente} & Los $16\ \text{GiB}$ de la RX~9060~XT permitieron ejecutar hasta $256^3$ ($1{,}65\ \text{GiB}$ temporales). Se cuantificó por separado la memoria activa frente a la reservada y \texttt{GL\_R16F} redujo un $50$\,\% la salida. \\ \hline
+    R2 & Rendimiento insuficiente del visor interactivo & \textbf{No} & Separar generación y renderizado junto con SVGF a $1\ \text{SPP}$ mantuvo todas las escenas entre $107$ y $2\,513\ \text{FPS}$ eq. a $960\times 540$. \\ \hline
+    R3 & Cobertura incompleta, errores de distancia o fallos de signo & \textbf{Sí (esperado)} & Mitigado mediante mallas de control, selección atómica subvóxel, votación axial en 6 direcciones y modo sin signo en Sponza. Permitió evidenciar la pérdida de cobertura interior de \texttt{JfaGBufferSplat}. \\ \hline
+    R4 & Dificultades en la implementación de JFA 3D & \textbf{Parcialmente} & El problema inicial de huecos con planos tangentes y la curva en U de \texttt{JfaVoxelShell} se aislaron gracias a pruebas incrementales y al inspector de cortes 2D. \\ \hline
+    R5 & Retrasos respecto a los hitos de entrega & \textbf{No} & Todos los hitos PEC~1--PEC~3 se entregaron en fecha y la batería de PEC~4 se completó con dos semanas de margen antes del 23/12/2026. \\ \hline
+  \end{tabularx}
+\end{table}
+
+\subsection{Líneas de trabajo futuro}
+\label{sec:trabajo_futuro}
+
+A partir de las limitaciones cuantificadas en la sección~\ref{sec:res_discusion}, se proponen cinco líneas de continuación prioritarias:
+\begin{enumerate}
+  \item \textbf{Generador híbrido con inicialización ortográfica, refinamiento por cámara y \textit{dirty flag}.} Unificar \texttt{JfaGBufferSplat} como pase inicial de seis vistas con la actualización incremental desde \texttt{JfaCameraGBuffer}, añadiendo un contador atómico que solo dispare las pasadas de propagación JFA cuando algún píxel de la cámara inserte una semilla estrictamente más cercana al centro del vóxel.
+  \item \textbf{Compactación y reserva bajo demanda de la VRAM temporal de JFA.} Reservar \texttt{m\_windingDeltaTex} y las texturas persistentes únicamente en los modos que las utilizan (ahorro inmediato de hasta $576\ \text{MiB}$ a $256^3$) y reemplazar las texturas \texttt{GL\_RGBA32F} de posición y normal por coordenadas cuantizadas en espacio local (\texttt{GL\_RGBA16F}) o normales octaédricas empaquetadas en 32 bits, reduciendo el coste temporal de $104$ a $\sim 24$--$40\ \text{B/vóxel}$ y haciendo viable la resolución de $512^3$.
+  \item \textbf{Voxelización superficial por mosaicos y procesamiento por lotes (\textit{chunks}).} Sustituir la asignación de un hilo por triángulo en \texttt{jfa\_\allowbreak seed\_\allowbreak voxelize.comp} por clasificación espacial en bloques (\textit{tile binning}) o subdivisión de triángulos de gran área para mitigar la curva en U. Para superar la cota de $2^{20}-1 = 1\,048\,575$ triángulos sin salir del perfil \textit{core} de OpenGL~4.6 (que no garantiza \texttt{imageAtomicMin} de 64 bits sobre texturas 3D), la malla puede dividirse en lotes de hasta $1\,048\,575$ triángulos (transmisibles por un único SSBO acotado de $96\ \text{MiB}$): en cada lote se limpia la textura atómica, se voxeliza con índices locales de 20 bits y se fusiona en \texttt{m\_seedPosTex[0]} la semilla de menor distancia en coma flotante de 32 bits; los cruces de \texttt{jfa\_\allowbreak winding\_\allowbreak voxelize.comp} ya se acumulan aditivamente sin dicho límite, y tanto la suma prefija como la propagación JFA 3D se ejecutan una sola vez al finalizar todos los lotes.
+  \item \textbf{Volúmenes dinámicos compartidos o cascadas centradas en cámara.} Como se introdujo en la sección~\ref{sec:diseno}, cuando existen decenas de objetos móviles conviene sustituir un volumen por objeto por una o varias cascadas (\textit{clipmaps}) alineadas con la cámara y actualizadas mediante reproyección temporal desde el G-Buffer, complementadas con volúmenes locales de actualización espaciada para oclusores fuera del encuadre.
+  \item \textbf{Referencia acelerada con BVH, contraste con trazado hardware y medición energética.} Implementar una jerarquía BVH en GPU para acelerar la generación exacta en escenas con millones de triángulos, comparar el rendimiento de iluminación frente a extensiones de trazado de rayos por hardware (Vulkan \textit{Ray Query}) e incorporar mediciones directas de potencia eléctrica (J/volumen) para valorar el impacto energético real.
+\end{enumerate}

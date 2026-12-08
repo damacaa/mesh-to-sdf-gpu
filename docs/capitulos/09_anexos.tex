@@ -1,4 +1,64 @@
 \clearpage
 \section{Anexos}
+\label{sec:anexos}
 
-No se incluyen anexos en la PEC~3.
+\subsection{Reproducción de las pruebas y compilación}
+\label{sec:anexo_reproduccion}
+
+Las mediciones definitivas recogidas en el capítulo~\ref{sec:resultados} se obtuvieron desde la raíz del repositorio mediante una compilación dedicada en modo \texttt{Release} (\texttt{GCC 16.2.1}, \texttt{Ninja}) con los objetivos de pruebas y bancos de evaluación activados:
+
+\begin{quote}\small\ttfamily
+cmake -S . -B build/release -G Ninja -DCMAKE\_BUILD\_TYPE=Release \textbackslash\\
+\hspace*{4mm}-DTFM\_BUILD\_BENCHMARKS=ON -DTFM\_BUILD\_RENDER\_TESTS=ON\\
+cmake --build build/release -j\\
+ctest --test-dir build/release --output-on-failure
+\end{quote}
+
+La batería completa de generación de SDF, el análisis de gráficos/tablas y el banco auxiliar de muestreo de iluminación se ejecutan mediante las instrucciones siguientes:
+
+\begin{quote}\small\ttfamily
+./build/release/tfm\_sdf\_benchmark --output build/benchmarks/pec4\_full \textbackslash\\
+\hspace*{4mm}--runs 5 --max-single-exact-ms 2500 --max-chunked-ref-s 50 \textbackslash\\
+\hspace*{4mm}--lighting-frames 256\\
+python3 tools/analyze\_sdf\_benchmark.py build/benchmarks/pec4\_full\\
+./build/release/tfm\_lighting\_benchmark \textbackslash\\
+\hspace*{4mm}--config tests/benchmarks/blue\_vs\_white.json \textbackslash\\
+\hspace*{4mm}--output build/benchmarks/pec4\_blue\_vs\_white\\
+python3 tools/compare\_lighting.py build/benchmarks/pec4\_blue\_vs\_white
+\end{quote}
+
+El ejecutable \texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark} genera el manifiesto \texttt{manifest.json} (GPU, versión de OpenGL, tipo de compilación, verificación de la referencia particionada con diferencia máxima de $0{,}0\ \text{m}$ y marcas de tiempo UTC), tablas en formato JSON y CSV por bloque experimental (\texttt{analytic}, \texttt{matrix}, \texttt{scaling}, \texttt{camera}, \texttt{dynamic}, \texttt{viewer} y \texttt{lighting}), cortes binarios de coma flotante (\path{slices/}), capturas PNG e imágenes de error amplificado (\path{images/}). El guion \path{tools/analyze_sdf_benchmark.py} genera el resumen \texttt{report\_\allowbreak summary.md} y las once figuras a $300\ \text{DPI}$ integradas en \path{docs/assets/pec4_*.png}.
+
+Para compilar la memoria definitiva en PDF desde los archivos fuente LaTeX se utiliza:
+
+\begin{quote}\small\ttfamily
+bash docs/scripts/compile\_latex.sh docs/memoria.tex
+\end{quote}
+
+\subsection{Evaluación auxiliar del muestreo STBN frente a ruido blanco PCG}
+\label{sec:anexo_stbn}
+
+Como comprobación complementaria del entorno de validación visual (objetivo OE1, independiente de la comparación entre generadores SDF), se ejecutó el banco \texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark} descrito en \path{docs/internal/benchmark_iluminacion.md} sobre la escena~5 (\texttt{3D Texture Room}, $192\times 108$, $3$ rebotes, $64$ fotogramas de calentamiento, $256$ fotogramas medidos, $3$ semillas independientes $\{1, 17, 53\}$, referencia promediada de $2\,048$ fotogramas PCG con ruido estimado de $0{,}00224$ en RMSE RGB). La Tabla~\ref{tab:anexo_stbn} recoge las medias y desviaciones típicas en la etapa filtrada por SVGF.
+
+\begin{table}[htbp]
+  \centering
+  \scriptsize
+  \setlength{\tabcolsep}{3.0pt}
+  \caption{Comparación auxiliar de ruido azul espaciotemporal (STBN) frente a ruido blanco PCG en SVGF (etapa \texttt{filtered}, escena~5, $192\times 108$). Valores más bajos indican menor error o fluctuación.}
+  \label{tab:anexo_stbn}
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|r|r|r|r|r|}
+    \hline
+    \rowcolor{tablegray} \textbf{Caso} & \textbf{RGB RMSE} & \textbf{Parpadeo RMS} & \textbf{DE temporal} & \textbf{RMSE media} & \textbf{GPU (ms)} \\ \hline
+    \texttt{white\_alpha005} & $0{,}00958 \pm 0{,}00003$ & $0{,}00192 \pm 0{,}00002$ & $0{,}00559 \pm 0{,}00010$ & $0{,}00786 \pm 0{,}00007$ & $0{,}211 \pm 0{,}001$ \\ \hline
+    \texttt{blue\_alpha005} & $0{,}00918 \pm 0{,}00021$ & $0{,}00181 \pm 0{,}00002$ & $0{,}00340 \pm 0{,}00003$ & $0{,}00855 \pm 0{,}00023$ & $0{,}214 \pm 0{,}001$ \\ \hline
+    \texttt{white\_alpha015} & $0{,}01288 \pm 0{,}00006$ & $0{,}00512 \pm 0{,}00007$ & $0{,}00916 \pm 0{,}00019$ & $0{,}00924 \pm 0{,}00009$ & $0{,}212 \pm 0{,}001$ \\ \hline
+    \texttt{blue\_alpha015} & $0{,}01207 \pm 0{,}00028$ & $0{,}00476 \pm 0{,}00005$ & $0{,}00697 \pm 0{,}00002$ & $0{,}00994 \pm 0{,}00035$ & $0{,}215 \pm 0{,}001$ \\ \hline
+  \end{tabularx}
+\end{table}
+
+Con el factor temporal predeterminado del visor ($\alpha = 0{,}15$), STBN reduce la desviación estándar temporal en un \textbf{$23{,}9$\,\%} ($0{,}00697$ frente a $0{,}00916$), el parpadeo entre fotogramas en un \textbf{$7{,}0$\,\%} y el RMSE RGB en un \textbf{$6{,}3$\,\%} ($0{,}01207$ frente a $0{,}01288$), con un sobrecoste de tiempo en GPU despreciable ($0{,}215$ frente a $0{,}212\ \text{ms}$). Con $\alpha = 0{,}05$, la desviación estándar temporal se reduce en un \textbf{$39{,}1$\,\%} ($0{,}00340$ frente a $0{,}00559$) y el RMSE RGB en un \textbf{$4{,}1$\,\%}, a costa de un ligero aumento en el sesgo de la imagen media ($0{,}00855$ frente a $0{,}00786$). Estos tiempos corresponden al banco serializado a baja resolución y no representan tasas de fotogramas interactivas.
+
+\subsection{Comprobación de invariancia de escala y pruebas de regresión}
+\label{sec:anexo_invariancia}
+
+Antes de ejecutar las mediciones finales, se comprobó la integridad del visor y de los generadores mediante \texttt{ctest} (\texttt{lighting\_metrics} y \texttt{render\_regressions}, $2/2$ pruebas superadas en $18{,}33\ \text{s}$). Asimismo, la comprobación cruzada de Suzanne a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$) entre $W = 2{,}0\ \text{m}$ y $W = 4{,}0\ \text{m}$ arrojó exactamente el mismo error normalizado en vóxeles: $0{,}00801\,\Delta x$ ($0{,}1252$ frente a $0{,}2503\ \text{mm}$) en \texttt{JfaVoxelShell} y $0{,}05589\,\Delta x$ ($0{,}8733$ frente a $1{,}7467\ \text{mm}$) en \texttt{JfaGBufferSplat}.

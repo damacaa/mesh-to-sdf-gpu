@@ -7,6 +7,7 @@
   \item[BRDF] Función de distribución de reflectancia bidireccional (\textit{Bidirectional Reflectance Distribution Function}). Describe cómo se refleja la luz en una superficie según las direcciones de incidencia y observación.
   \item[\textit{Compute shader}] Programa de GPU que ejecuta operaciones de propósito general en paralelo. Se utiliza para leer o escribir datos en texturas y \textit{buffers}.
   \item[DSRM] Metodología de investigación en ciencias del diseño (\textit{Design Science Research Methodology}). Organiza la creación, demostración y evaluación de artefactos tecnológicos.
+  \item[DVFS] Escalado dinámico de voltaje y frecuencia (\textit{Dynamic Voltage and Frequency Scaling}). Mecanismo de la GPU que ajusta la frecuencia de reloj según la carga y la temperatura.
   \item[FBO] Objeto \textit{framebuffer} de OpenGL (\textit{Framebuffer Object}). Agrupa los destinos de renderizado de un pase.
   \item[G-Buffer] Conjunto de texturas que guarda atributos de las superficies visibles, como posiciones, normales y parámetros de material.
   \item[\textit{Generalized winding number}] Magnitud que se calcula a partir de la suma normalizada de ángulos sólidos orientados. Se utiliza para estimar si un punto pertenece al interior de una malla.
@@ -15,12 +16,14 @@
   \item[Memoria compartida] Memoria de GPU que pueden leer y escribir los hilos de un mismo grupo de trabajo. En el generador de referencia permite reutilizar bloques de triángulos.
   \item[MRT] Múltiples destinos de renderizado (\textit{Multiple Render Targets}). Permiten que un shader de fragmentos escriba en varios destinos en un mismo pase.
   \item[PBR] Renderizado basado en la física (\textit{Physically Based Rendering}). En el visor se utilizan materiales descritos mediante color base, rugosidad y metalicidad, entre otros parámetros.
+  \item[PSNR] Relación señal-ruido de pico (\textit{Peak Signal-to-Noise Ratio}), expresada en decibelios (dB). Cuantifica la similitud entre una imagen evaluada y su referencia a partir del error cuadrático medio.
   \item[\textit{Path tracing}] Técnica de renderizado que estima el transporte de luz mediante el muestreo de trayectorias de rayos.
   \item[\textit{Ray marching}] Técnica de trazado en la que se evalúa el campo en posiciones sucesivas a lo largo de un rayo.
   \item[SDF] Campo de distancia con signo (\textit{Signed Distance Field}). La magnitud del valor indica la distancia a la superficie y el signo distingue el interior del exterior de un sólido.
   \item[\textit{Sphere tracing}] Variante de \textit{ray marching} que utiliza una distancia segura a la superficie para determinar el tamaño de cada paso.
   \item[SPP] Número de muestras por píxel (\textit{Samples Per Pixel}).
   \item[SSBO] Objeto de almacenamiento para shaders (\textit{Shader Storage Buffer Object}). Los shaders pueden acceder a sus datos para leerlos o modificarlos.
+  \item[SSIM] Índice de similitud estructural (\textit{Structural Similarity Index Measure}). Mide la concordancia perceptual de luminancia, contraste y estructura en el intervalo $[-1, 1]$ (donde $1$ indica identidad).
   \item[STBN] Ruido azul espaciotemporal (\textit{Spatiotemporal Blue Noise}). En el visor se utiliza para distribuir las muestras de Monte Carlo en el espacio y entre fotogramas.
   \item[SVGF] Filtrado espaciotemporal guiado por varianza (\textit{Spatiotemporal Variance-Guided Filtering}). Combina la acumulación temporal con el filtrado espacial de la iluminación.
   \item[Voxelización] Conversión de geometría a una representación formada por celdas de volumen o vóxeles.

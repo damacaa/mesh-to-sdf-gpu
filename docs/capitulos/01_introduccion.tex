@@ -192,16 +192,16 @@ Las medidas de contingencia darán prioridad a obtener resultados comparables y 
 
 \subsection{Breve sumario de productos obtenidos}
 
-Al cierre de la PEC~3 se dispone de dos productos de software y de un banco de pruebas:
+Al término del proyecto se dispone de tres productos integrados en el repositorio:
 
 \begin{itemize}
-  \item \textbf{Generadores de SDF en GPU.} Se dispone de un método de referencia basado en distancias punto-triángulo y de un método aproximado con propagación JFA 3D y tres modalidades de captura superficial.
-  \item \textbf{Visor interactivo.} Se han integrado el \textit{path tracing} sobre campos SDF, el filtrado espaciotemporal SVGF y la inspección de cortes ortogonales.
-  \item \textbf{Banco de pruebas.} Se han preparado geometrías de control, escenas de complejidad creciente, pruebas de regresión y herramientas para medir el tiempo de GPU, el uso de memoria de vídeo y el error de distancia.
+  \item \textbf{Generadores de SDF en GPU.} Un método exacto de referencia basado en distancias punto-triángulo con ángulos sólidos (\texttt{ExactBaseline}) y un método aproximado con propagación JFA 3D y tres modalidades de captura superficial (\texttt{JfaVoxelShell}, \texttt{JfaGBufferSplat} y \texttt{JfaCameraGBuffer}).
+  \item \textbf{Visor interactivo.} Aplicación multiplataforma en C++20, OpenGL~4.6 y SDL3 que integra \textit{path tracing} a $1\ \text{SPP}$ sobre campos SDF estáticos y dinámicos, filtrado espaciotemporal SVGF, selector de mallas PBR e inspector de cortes ortogonales 2D.
+  \item \textbf{Banco experimental reproducible y documentación.} Pruebas automatizadas de regresión (\texttt{tfm\_\allowbreak render\_\allowbreak tests}), banco cuantitativo de generación e iluminación (\texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark}), banco auxiliar de muestreo (\texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark}), guiones de análisis gráfico en Python y la memoria técnica final.
 \end{itemize}
 
 \subsection{Breve descripción de los otros capítulos de la memoria}
 
-En el capítulo~\ref{sec:estado_arte} se revisan los fundamentos de los campos de distancia, su generación y su uso para el trazado de rayos. A partir de esta revisión se formulan las hipótesis. En el capítulo~\ref{sec:materiales_metodos} se describen las alternativas consideradas, el entorno de desarrollo y el protocolo experimental.
+En el capítulo~\ref{sec:estado_arte} se revisan los fundamentos de los campos de distancia, su generación y su uso para el trazado de rayos, y se formulan las hipótesis \textbf{H1}--\textbf{H3}. En el capítulo~\ref{sec:materiales_metodos} se describen las alternativas consideradas, el entorno de desarrollo y el protocolo experimental.
 
-En el capítulo~\ref{sec:diseno} se explica la arquitectura, se describe la implementación de los generadores y del visor, y se presentan las comprobaciones de la PEC~3. En los capítulos 5 y 6 se recogerán la evaluación comparativa, las conclusiones y las líneas de trabajo futuro. Los capítulos 7 a 9 se destinan al glosario, la bibliografía y los anexos.
+En el capítulo~\ref{sec:diseno} se detalla la arquitectura, la implementación de los generadores y del visor, y las comprobaciones preliminares. En el capítulo~\ref{sec:resultados} se presentan los resultados cuantitativos y visuales de la evaluación comparativa y su discusión crítica. En el capítulo~\ref{sec:conclusiones} se exponen las conclusiones, la guía práctica de selección por escenario, la valoración de impacto, el seguimiento de la planificación y las líneas de trabajo futuro. Los capítulos 7 a 9 reúnen el glosario, la bibliografía y los anexos de reproducibilidad.

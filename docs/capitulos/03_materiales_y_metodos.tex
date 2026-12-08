@@ -35,9 +35,9 @@ Se han elegido C++20 y OpenGL 4.6 en perfil \textit{core} para gestionar los rec
     stb\_image / stb\_image\_write & Versión 2.30 / 1.16 & Carga de recursos auxiliares y exportación de capturas sin pérdida. \\ \hline
     RenderDoc & Versión 1.3x & Inspección de texturas 3D, SSBOs, estado del \textit{pipeline} y depuración de shaders. \\ \hline
     Sistema de compilación & CMake 3.20 o posterior, con Ninja & Configuración multiplataforma y compilación incremental. \\ \hline
-    Compilador C++ & GCC 14.2 / Clang 18.1 & Generación de código binario nativo optimizado. \\ \hline
-    Herramientas de desarrollo & Visual Studio Code, Git y CTest & Edición, control de versiones y ejecución de pruebas automatizadas. \\ \hline
-    Hardware de pruebas & AMD Radeon RX 9060 XT (RDNA 4) & Plataforma principal para las mediciones en GPU. \\ \hline
+    Compilador C++ & GCC 14.2--16.2 / Clang 18.1+ & Generación de código binario nativo optimizado (\texttt{Release} en mediciones finales con GCC 16.2.1). \\ \hline
+    Herramientas de desarrollo & Visual Studio Code, Git, CTest y Python~3 & Edición, control de versiones, pruebas automatizadas y generación de gráficas (\texttt{matplotlib}/\texttt{numpy}). \\ \hline
+    Hardware de pruebas & AMD Radeon RX 9060 XT (RDNA 4, 16 GiB VRAM, Mesa 26.2.8) & Plataforma principal para las mediciones en GPU bajo GNU/Linux. \\ \hline
   \end{tabularx}
 \end{table}
 
