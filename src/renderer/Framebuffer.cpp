@@ -1,6 +1,6 @@
 #include "renderer/Framebuffer.h"
 
-#include <iostream>
+#include <stdexcept>
 
 namespace renderer
 {
@@ -77,7 +77,8 @@ namespace renderer
 
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 		{
-			std::cerr << "Framebuffer is incomplete after color attachment!" << std::endl;
+			unbind();
+			throw std::runtime_error("The framebuffer is incomplete after the color attachment.");
 		}
 
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -99,7 +100,8 @@ namespace renderer
 
 		if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
 		{
-			std::cerr << "Framebuffer is incomplete after depth attachment!" << std::endl;
+			unbind();
+			throw std::runtime_error("The framebuffer is incomplete after the depth attachment.");
 		}
 
 		glBindFramebuffer(GL_FRAMEBUFFER, 0);
