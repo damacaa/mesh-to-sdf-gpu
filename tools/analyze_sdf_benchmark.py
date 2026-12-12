@@ -269,7 +269,7 @@ def plot_error_and_variants(matrix: list[dict[str, Any]], out_dir: Path) -> None
         vals = []
         for mid, res, meth, _ in groups:
             r = find_matrix_row(matrix, mid, res, meth, var)
-            vals.append(r["error_vs_ref"]["rmse_voxels"] if (r and r["error_vs_ref"]) else 0.0)
+            vals.append(r["error_vs_ref"]["rmse_voxels"] if (r and r["error_vs_ref"]) else np.nan)
         ax2.bar(xg + (vi - 1) * bw, vals, bw, color=vcols[vi], label=var)
     ax2.set_yscale("log")
     ax2.axhline(1.0, color=C_RED, linestyle=":", lw=1.4, label="1.0 voxel")
@@ -439,6 +439,14 @@ def plot_dynamic_sponza(dynamic: list[dict[str, Any]], out_dir: Path) -> None:
     plt.close(fig)
 
 
+def lighting_step_scale(rows: list[dict[str, Any]]) -> float | None:
+    """Keep earlier runs without a recorded scale separate from paired runs."""
+    scales = {r.get("sdf_step_scale") for r in rows}
+    if len(scales) > 1:
+        raise ValueError("The lighting rows must use the same SDF step scale.")
+    return next(iter(scales), None)
+
+
 def plot_viewer_and_lighting(viewer: list[dict[str, Any]], lighting: list[dict[str, Any]], out_dir: Path) -> None:
     fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.8, 4.3))
 
@@ -464,10 +472,10 @@ def plot_viewer_and_lighting(viewer: list[dict[str, Any]], lighting: list[dict[s
         ax1.bar(x, dyn, 0.58, bottom=trace + other, color=C_GBUF, label="Dynamic SDF update")
         ax1.axhline(16.67, color=C_RED, linestyle=":", lw=1.4, label="60 FPS budget (16.67 ms)")
         for i, tot in enumerate(trace + other + dyn):
-            ax1.text(x[i], tot + 0.25, f"{tot:.2f} ms\n({1000/tot:.0f} FPS)", ha="center", va="bottom", fontsize=6.7)
+            ax1.text(x[i], tot + 0.25, f"{tot:.2f} ms\n({1000/tot:.0f} FPS eq.)", ha="center", va="bottom", fontsize=6.7)
         ax1.set_xticks(x)
         ax1.set_xticklabels(labels, fontsize=8)
-        ax1.set_ylabel("Median GPU frame time (ms)")
+        ax1.set_ylabel("Sum of median GPU times (ms)")
         ax1.set_ylim(0, max(18.5, float(np.max(trace + other + dyn)) * 1.25))
         ax1.set_title("(a) Interactive viewer frame time (960×540)")
         ax1.legend(loc="upper left", fontsize=7.4, frameon=True, framealpha=0.9)
@@ -495,13 +503,16 @@ def plot_viewer_and_lighting(viewer: list[dict[str, Any]], lighting: list[dict[s
                 ax2.plot(xs, ys_s, "-", marker=markers[stag], color=C_SHELL, lw=1.8, ms=5.5, label=f"Shell: {slbl}")
                 ax2.plot(xs, ys_g, "--", marker=markers[stag], color=C_GBUF, lw=1.5, ms=5.0, label=f"GBuffer: {slbl}")
         ax2.set_yscale("log")
-        ax2.set_ylim(2.5e-4, 6e-2)
+        ax2.margins(y=0.15)
         ax2.set_xticks(res_list)
         ax2.set_xticklabels([f"{r}³" for r in res_list])
         ax2.set_xlabel("Volume resolution")
         ax2.set_ylabel("Linear RGB RMSE vs. ExactBaseline")
-        ax2.set_title("(b) Controlled lighting error (paired 256 SPP)")
-        ax2.legend(ncol=2, fontsize=7.2, loc="lower left", frameon=True, framealpha=0.92)
+        samples = lighting[0]["raw_frames"]
+        scale = lighting_step_scale(lighting)
+        step = f", step ×{scale:.2f}" if scale is not None else ""
+        ax2.set_title(f"(b) Lighting error (paired {samples} SPP{step})")
+        ax2.legend(ncol=2, fontsize=7.2, loc="upper center", bbox_to_anchor=(0.5, -0.18), frameon=False)
 
     fig.tight_layout()
     fig.savefig(out_dir / "fig_viewer_and_lighting.png")
@@ -672,6 +683,12 @@ def plot_lighting_grid(img_dir: Path, out_dir: Path) -> None:
         plt.close(fig)
 
 
+def sign_agreement(row: dict[str, Any], metrics: dict[str, Any], precision: int = 4) -> str:
+    if row["unsigned_distance"]:
+        return "—"
+    return f"{metrics['sign_match_pct']:.{precision}f}"
+
+
 def write_markdown_report(base_dir: Path, out_path: Path) -> None:
     manifest = load_json(base_dir / "manifest.json")
     lines: list[str] = []
@@ -700,6 +717,7 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
     if matrix_p.exists():
         rows = load_json(matrix_p)
         lines.append("## 2. Static SDF Matrix — GL_R32F (JFA+1 & ExactBaseline)\n")
+        lines.append("Sign measures agreement with the reference. It does not apply to unsigned fields.\n")
         lines.append("| Model | Res | Δx (mm) | Method | Mode | Total (ms) | Seed | Flood | Fin | Speedup | Static MiB | Active tmp MiB | Alloc tmp MiB | MAE (mm) | MAE (Δx) | RMSE (Δx) | Max (Δx) | Sign (%) |")
         lines.append("| :--- | ---: | ---: | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for r in rows:
@@ -711,17 +729,14 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
             v = r["vram"]
             e = r["error_vs_ref"]
             sp = f"{r['speedup_vs_exact']:.2f}×" if r["speedup_vs_exact"] is not None else "—"
-            if e is None and r["method"] == "ExactBaseline":
-                mae_mm = mae_v = rmse_v = max_v = "0.0000"
-                sign_s = "100.000"
-            elif e is None:
+            if e is None:
                 mae_mm = mae_v = rmse_v = max_v = sign_s = "—"
             else:
                 mae_mm = f"{e['mae_m']*1000:.4f}"
                 mae_v = f"{e['mae_voxels']:.4f}"
                 rmse_v = f"{e['rmse_voxels']:.4f}"
                 max_v = f"{e['max_error_voxels']:.4f}"
-                sign_s = f"{e['sign_match_pct']:.3f}"
+                sign_s = sign_agreement(r, e, 3)
             mode = r.get("exact_dispatch_mode", "")
             lines.append(
                 f"| {r['model']} | {r['resolution']}³ | {r['voxel_size_m']*1000:.2f} | {r['method']} | {mode} | "
@@ -744,7 +759,7 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
                     f"| {r['model']} | {r['method']} | {r['variant']} | "
                     f"{r['timing']['total']['median_ms']:.3f} | {r['timing']['flood']['median_ms']:.3f} | "
                     f"{e['mae_m']*1000:.4f} | {e['mae_voxels']:.5f} | {e['rmse_voxels']:.5f} | "
-                    f"{e['p99_error_voxels']:.5f} | {e['max_error_voxels']:.4f} | {e['sign_match_pct']:.4f} |"
+                    f"{e['p99_error_voxels']:.5f} | {e['max_error_voxels']:.4f} | {sign_agreement(r, e)} |"
                 )
         lines.append("")
 
@@ -760,7 +775,7 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
                     f"| {r['model']} | {r['method']} | {r['variant']} | "
                     f"{r['vram']['output_tex_mib']:.1f} vs {r['vram']['output_tex_mib']*2:.1f} | "
                     f"{q['mae_m']*1000:.5f} | {q['max_error_m']*1000:.4f} | "
-                    f"{q['mae_voxels']:.6f} | {q['sign_match_pct']:.4f} |"
+                    f"{q['mae_voxels']:.6f} | {sign_agreement(r, q)} |"
                 )
         lines.append("")
 
@@ -795,15 +810,17 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
     dyn_p = base_dir / "dynamic.json"
     if dyn_p.exists():
         lines.append("## 5. Dynamic Local SDF in Sponza (Scene 6, W = 3 m, 960×540)\n")
-        lines.append("| Mode | Res | Δx (mm) | Clear | Splat | Resolve | Flood | Fin | Build (ms) | Trace (ms) | Render (ms) | Total GPU (ms) | Active tmp MiB |")
-        lines.append("| :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
+        lines.append("| Mode | Res | Format | Δx (mm) | Clear | Splat | Resolve | Flood | Fin | Build (ms) | Trace (ms) | Render (ms) | Total GPU (ms) | Output MiB | Active tmp MiB |")
+        lines.append("| :--- | ---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |")
         for r in load_json(dyn_p):
+            # Older runs assumed a format when they calculated the output size.
+            output_mib = f"{r['output_vram_mib']:.3f}" if "format" in r else "N/A"
             lines.append(
-                f"| {r['mode']} | {r['dynamic_resolution']}³ | {r['voxel_size_mm']:.1f} | "
+                f"| {r['mode']} | {r['dynamic_resolution']}³ | {r.get('format', 'N/A')} | {r['voxel_size_mm']:.1f} | "
                 f"{r['clear_median_ms']:.3f} | {r['splat_median_ms']:.3f} | {r['resolve_median_ms']:.3f} | "
                 f"{r['flood_median_ms']:.3f} | {r['finalize_median_ms']:.3f} | {r['dynamic_build_median_ms']:.3f} | "
                 f"{r['path_trace_median_ms']:.3f} | {r['render_median_ms']:.3f} | {r['total_frame_gpu_ms']:.3f} | "
-                f"{r['active_temp_vram_mib']:.2f} |"
+                f"{output_mib} | {r['active_temp_vram_mib']:.2f} |"
             )
         lines.append("")
 
@@ -823,12 +840,17 @@ def write_markdown_report(base_dir: Path, out_path: Path) -> None:
 
     light_p = base_dir / "lighting.json"
     if light_p.exists():
-        lines.append("## 7. Controlled Lighting Comparison (480×270, paired raw SPP)\n")
+        lighting = load_json(light_p)
+        lines.append("## 7. Lighting comparison (480×270, paired raw samples)\n")
+        lines.append("Sponza uses the 256³ R32F shell as its reference. The other scenes use ExactBaseline.\n")
+        scale = lighting_step_scale(lighting)
+        if scale is not None:
+            lines.append(f"The volume step scale is {scale:.2f} for all methods.\n")
         lines.append("| Scene | Res | Method | Variant | Format | Ref noise | RMSE (same) | PSNR1 (same) | SSIM (same) | RMSE (hi-res) | SSIM (hi-res) |")
         lines.append("| :--- | ---: | :--- | :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |")
-        for r in load_json(light_p):
+        for r in lighting:
             rs = f"{r['rmse_vs_same_res_exact']:.5f}" if r["rmse_vs_same_res_exact"] is not None else "—"
-            ps = f"{r['psnr1_vs_same_res_db']:.2f}" if r["psnr1_vs_same_res_db"] is not None else "∞"
+            ps = f"{r['psnr1_vs_same_res_db']:.2f}" if r["psnr1_vs_same_res_db"] is not None else ("∞" if r["rmse_vs_same_res_exact"] == 0 else "—")
             ss = f"{r['ssim_vs_same_res']:.4f}" if r["ssim_vs_same_res"] is not None else "—"
             lines.append(
                 f"| {r['scene']} | {r['resolution']}³ | {r['method']} | {r['variant']} | {r['format']} | "

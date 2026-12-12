@@ -7,6 +7,7 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
+#include <string_view>
 #include <vector>
 
 #include "renderer/PathTracerPipeline.h"
@@ -290,6 +291,8 @@ void testMovingDynamicMeshShadow()
     aim(0.0f, -3.0f);
     pipeline.getConfig().atrousIterations = 0;
     pipeline.render(camera, 0.0, scene);
+    require(pipeline.readDynamicSdfFormat() == renderer::SdfFormat::R16F,
+        "The moving mesh must use GL_R16F for its dynamic SDF.");
     using Stage = Pipeline::LightingStage;
     const auto first = pipeline.readLighting(Stage::Raw);
     const auto fresh = pipeline.readLighting(Stage::Temporal);
@@ -364,6 +367,8 @@ void testMovingDynamicMeshShadow()
     camera.position = glm::vec3(-2.5f, 2.3f, 0.0f);
     aim(0.0f, -44.0f);
     auto resizedRetained = floorLighting();
+    require(pipeline.readDynamicSdfFormat() == renderer::SdfFormat::R16F,
+        "The resized dynamic SDF must retain GL_R16F.");
     require(shadowedPixels(resizedRetained) > empty.size() / 100, "Resized live dynamic grid did not cast a shadow.");
 
     auto customScene = scene;
@@ -418,6 +423,158 @@ void testMovingDynamicMeshShadow()
 
     checkGl();
     std::cout << "PASS: moving dynamic mesh retains its shadow outside the camera view\n";
+}
+
+void measureRigidCaptureReuse()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = 960;
+    config.renderHeight = 540;
+    config.enableFxaa = false;
+    config.atrousIterations = 0;
+    config.rayBounces = 1;
+    config.geometryPreview = false;
+    config.collectGpuTimings = true;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    auto scene = renderer::getPredefinedScenes().at(5);
+    scene.dynamicResolution = 48;
+    pipeline.setScene(scene, 5);
+    pipeline.generateSdf3DTexture(5);
+    pipeline.getConfig().showTexturedMeshes = true;
+    renderer::Camera camera(scene.cameraPosition);
+    camera.yaw = scene.cameraYaw;
+    camera.pitch = scene.cameraPitch;
+    camera.updateVectors();
+    camera.updateMatrix(config.renderWidth, config.renderHeight);
+
+    GLuint query;
+    glGenQueries(1, &query);
+    auto invocations = [&](double time) {
+        glBeginQuery(GL_COMPUTE_SHADER_INVOCATIONS, query);
+        pipeline.render(camera, time, scene);
+        glEndQuery(GL_COMPUTE_SHADER_INVOCATIONS);
+        GLuint count = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        return count;
+    };
+
+    // Calibrate both paths before the two cycles. Keep the accumulated seeds.
+    const GLuint full = invocations(0.0);
+    const GLuint reused = invocations(0.0);
+    const GLuint changed = invocations(0.1);
+    checkGl();
+    require(full == reused + 8u * 48 * 48 * 48 && changed == full,
+        "The capture controls did not identify both compute paths.");
+    std::cout << "Compute invocations per frame: full=" << full << ", reused=" << reused << '\n';
+    constexpr int frames = 754;
+    for (int cycle = 0; cycle < 2; ++cycle)
+    {
+        int skipped = 0;
+        for (int i = 1; i <= frames; ++i)
+        {
+            const GLuint count = invocations(0.1 + (cycle * frames + i) / 60.0);
+            require(count == full || count == reused, "Unexpected compute invocation count.");
+            if (count == reused) ++skipped;
+        }
+        std::cout << "Cycle " << cycle + 1 << ": skipped " << skipped << '/' << frames << " frames\n";
+    }
+    glDeleteQueries(1, &query);
+    checkGl();
+}
+
+void testRigidCaptureTurns()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    constexpr int w = 360, h = 260;
+    Pipeline::Config config;
+    config.renderWidth = w;
+    config.renderHeight = h;
+    config.enableFxaa = false;
+    config.atrousIterations = 0;
+    config.rayBounces = 1;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    auto scenes = renderer::getPredefinedScenes();
+    auto scene = scenes.back();
+    // Isolate Suzanne so the atrium cannot hide a missed ray.
+    scene.sdfModelPath.clear();
+    scene.enableSdf3DTexture = false;
+    scene.showTexturedMeshes = false;
+    pipeline.setScene(scene, static_cast<int>(scenes.size()) - 1);
+    renderer::Camera camera(glm::vec3(-1.5f, 2.0f, 0.0f));
+    camera.yaw = camera.pitch = 0.0f;
+    camera.updateVectors();
+    camera.updateMatrix(w, h);
+
+    GLuint query;
+    glGenQueries(1, &query);
+    auto countInvocations = [&]() {
+        glBeginQuery(GL_COMPUTE_SHADER_INVOCATIONS, query);
+        pipeline.render(camera, 0.0, scene);
+        glEndQuery(GL_COMPUTE_SHADER_INVOCATIONS);
+        GLuint count = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        return count;
+    };
+    const auto first = countInvocations();
+    const auto initialMask = pipeline.readSurfaceMask();
+    const auto repeated = countInvocations();
+    // At 48 cubed, JFA+1 has seven propagation passes and one final pass.
+    require(first == repeated + 8u * 48 * 48 * 48 && pipeline.readSurfaceMask() == initialMask,
+        "An identical capture must skip propagation and preserve the field.");
+    pipeline.restartDynamicExperiment();
+    require(countInvocations() == first, "A reset must rebuild the field.");
+    glDeleteQueries(1, &query);
+
+    // Follow the object through both reversals. Sample the views between the two end poses.
+    for (int turn = 1; turn <= 2; ++turn)
+    {
+        const double reversal = (2 * turn - 1) * glm::pi<double>();
+        for (int frame = -26; frame <= 26; ++frame)
+        {
+            const double time = reversal + frame / 60.0;
+            camera.position.x = -1.5f + 4.0f * std::sin(0.5 * time);
+            camera.updateMatrix(w, h);
+            pipeline.render(camera, time, scene);
+        }
+        camera.position.x = -1.5f;
+        camera.updateMatrix(w, h);
+        const double time = 2 * turn * glm::pi<double>();
+        pipeline.render(camera, time, scene);
+        const auto field = pipeline.readSurfaceMask();
+        pipeline.getConfig().showTexturedMeshes = true;
+        pipeline.render(camera, time, scene);
+        const auto mesh = pipeline.readSurfaceMask();
+        pipeline.getConfig().showTexturedMeshes = false;
+
+        int visible = 0, missing = 0, interior = 0, extra = 0;
+        for (int y = 2; y < h - 2; ++y)
+        for (int x = 2; x < w - 2; ++x)
+        {
+            const int i = y * w + x;
+            if (!mesh[i])
+            {
+                if (field[i]) ++extra;
+                continue;
+            }
+            ++visible;
+            if (field[i]) continue;
+            ++missing;
+            // Exclude the two pixels along the silhouette from the hole count.
+            bool inside = true;
+            for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx)
+                if (!mesh[i + dy * w + dx]) inside = false;
+            if (inside) ++interior;
+        }
+        std::cout << "Turn " << turn << ": visible=" << visible << ", missing=" << missing
+                  << ", interior=" << interior << ", extra=" << extra << '\n';
+        require(visible > 15000 && missing < 0.02f * visible && extra < 0.02f * visible,
+            "The field lost the mesh silhouette during a turn.");
+        require(interior < 0.001f * visible, "The accumulated field left holes inside the ears.");
+    }
+    checkGl();
+    std::cout << "PASS: rigid captures reuse the field and preserve thin surfaces through two turns\n";
 }
 
 void testSubvoxelDepth()
@@ -483,9 +640,76 @@ void testSubvoxelDepth()
     {
         pipeline.getConfig().boxThicknessMm = thicknessMm;
         checkDepth(box, box.dynamicGridSize / box.dynamicResolution);
+        require(pipeline.readDynamicSdfFormat() == renderer::SdfFormat::R16F,
+            "The deformable box must use GL_R16F for its dynamic SDF.");
     }
     checkGl();
     std::cout << "PASS: continuous surface depth for static JFA and live camera captures\n";
+}
+
+void testViewerSdfControls()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    using Method = renderer::SdfMethod;
+    Pipeline::Config config;
+    config.renderWidth = width;
+    config.renderHeight = height;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    auto& settings = pipeline.getConfig();
+    const auto scenes = renderer::getPredefinedScenes();
+    pipeline.setScene(scenes.front(), 0);
+
+    pipeline.selectSdfModel("monkey/demo.gltf");
+    bool rejected = false;
+    try
+    {
+        pipeline.selectSdfModel("monkey/missing.gltf");
+    }
+    catch (const std::runtime_error&)
+    {
+        rejected = true;
+    }
+    require(rejected && settings.sdfModelPath == "monkey/demo.gltf",
+        "An invalid mesh path replaced the active model.");
+
+    for (auto method : {Method::JfaVoxelShell, Method::JfaGBufferSplat, Method::ExactBaseline})
+    {
+        pipeline.selectSdfMethod(Method::JfaCameraGBuffer);
+        require(settings.realtimeSdfUpdate, "Live capture must start continuous updates.");
+        pipeline.selectSdfMethod(method);
+        require(!settings.realtimeSdfUpdate, "Continuous updates leaked out of live capture.");
+    }
+
+    settings.sdfTextureResolution = 128;
+    require(pipeline.canRunExactSdf(), "The viewer must allow Suzanne at 128 cubed.");
+    settings.sdfTextureResolution = 256;
+    require(!pipeline.canRunExactSdf(), "The workload check ignored the grid size.");
+    settings.sdfTextureResolution = 32;
+    pipeline.selectSdfMethod(Method::JfaVoxelShell);
+    pipeline.generateSdf3DTexture();
+    pipeline.runReferenceComparison();
+    require(pipeline.getLastSdfStats().hasReferenceComparison, "The viewer rejected a small reference.");
+
+    // Load the dense mesh without starting an expensive exact dispatch.
+    auto sponza = scenes.back();
+    sponza.enableSdf3DTexture = false;
+    pipeline.setScene(sponza, 5);
+    require(!pipeline.canRunExactSdf(), "The viewer must block exact Sponza at 128 cubed.");
+    settings.sdfTextureResolution = 64;
+    require(!pipeline.canRunExactSdf(), "The workload check ignored the triangle count.");
+    settings.sliceViewMode = 1;
+    pipeline.runReferenceComparison();
+    require(!pipeline.getLastSdfStats().hasReferenceComparison && settings.sliceViewMode == 0,
+        "The viewer kept an invalid error heatmap.");
+    pipeline.selectSdfMethod(Method::ExactBaseline);
+    pipeline.generateSdf3DTexture();
+    require(settings.sdfMethod == Method::JfaVoxelShell && !settings.realtimeSdfUpdate,
+        "A large exact request must select one shell build.");
+    require(pipeline.getLastSdfStats().triangleCount > 250000, "The fallback used the wrong mesh.");
+    settings.sdfTextureResolution = 32;
+    require(pipeline.canRunExactSdf(), "The viewer did not restore the small grid option.");
+    checkGl();
+    std::cout << "PASS: viewer SDF method changes and exact workload limits\n";
 }
 
 void testPipeline()
@@ -519,6 +743,27 @@ void testPipeline()
     require(cachedFrame && cachedFrame->sdfBuildMs == 0.0f && cachedFrame->renderMs > 0.0f,
         "A cached SDF must have zero build time.");
     require(!cachedFrame->hasDynamicBreakdown, "A static scene reported a dynamic SDF stage breakdown.");
+
+    // The viewer uses the full step for signed reference fields. Paired tests use the JFA step.
+    auto stepScale = [&]() {
+        const auto& shader = pipeline.getSdfShader();
+        const GLint location = shader.getUniformLocation("u_sdfStepScale");
+        require(location >= 0, "The SDF step scale is missing.");
+        float scale = 0.0f;
+        glGetUniformfv(shader.id, location, &scale);
+        return scale;
+    };
+    require(stepScale() == 1.0f, "The signed reference must use the full step in the viewer.");
+    pipeline.getConfig().reduceExactSdfStep = true;
+    capture(pipeline, camera, scene, 0.0);
+    const float pairedStep = stepScale();
+    require(pairedStep == 0.85f, "The paired reference must use the reduced step.");
+    pipeline.getConfig().reduceExactSdfStep = false;
+    auto shellScene = scene;
+    shellScene.sdfMethod = renderer::SdfMethod::JfaVoxelShell;
+    pipeline.setScene(shellScene, 0);
+    capture(pipeline, camera, shellScene, 0.0);
+    require(stepScale() == pairedStep, "JFA and the paired reference must use the same step.");
 
     {
         auto dynScene = scenes.back();
@@ -973,8 +1218,14 @@ void testSponzaMeshShellOcclusion()
 }
 }
 
-int main()
+int main(int argc, char** argv)
 {
+    const bool measureReuse = argc == 2 && std::string_view(argv[1]) == "--capture-cycles";
+    if (argc != 1 && !measureReuse)
+    {
+        std::cerr << "Usage: tfm_render_tests [--capture-cycles]\n";
+        return 1;
+    }
     if (!SDL_Init(SDL_INIT_VIDEO)) return 1;
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 4);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 6);
@@ -991,15 +1242,24 @@ int main()
         require(gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress)) != 0,
             "OpenGL could not load.");
         std::cout << "GPU: " << glGetString(GL_RENDERER) << '\n';
-        testTemporal();
-        testVarianceFilter();
-        testPipeline();
-        testMovingDynamicMeshShadow();
-        testSubvoxelDepth();
-        testGlobalGeometrySelection();
-        testStaticAccumulationConvergence();
-        testMeshToSdfGenerator();
-        testSponzaMeshShellOcclusion();
+        if (measureReuse)
+        {
+            measureRigidCaptureReuse();
+        }
+        else
+        {
+            testTemporal();
+            testVarianceFilter();
+            testViewerSdfControls();
+            testPipeline();
+            testMovingDynamicMeshShadow();
+            testRigidCaptureTurns();
+            testSubvoxelDepth();
+            testGlobalGeometrySelection();
+            testStaticAccumulationConvergence();
+            testMeshToSdfGenerator();
+            testSponzaMeshShellOcclusion();
+        }
         checkGl();
     }
     catch (const std::exception& error)

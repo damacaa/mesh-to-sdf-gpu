@@ -2392,13 +2392,15 @@ int main(int argc, char** argv)
 					const auto sTrace = summarize(traceS);
 					const auto sRender = summarize(renderS);
 
+					const auto format = pipeline.readDynamicSdfFormat();
 					const auto vram = computeVramBreakdown(
-						renderer::SdfMethod::JfaCameraGBuffer, dynRes, renderer::SdfFormat::R16F,
+						renderer::SdfMethod::JfaCameraGBuffer, dynRes, format,
 						0, false, (objMode == renderer::PathTracerPipeline::DynamicObject::MovingMesh), true);
 
 					rows.push_back({
 						{"mode", modeStr},
 						{"dynamic_resolution", dynRes},
+						{"format", formatName(format)},
 						{"grid_size_m", 3.0},
 						{"voxel_size_mm", 3000.0 / dynRes},
 						{"samples", sBuild.count},
@@ -2432,7 +2434,7 @@ int main(int argc, char** argv)
 			summary["dynamic"] = rows;
 			writeJsonFile(opt.outputDir / "dynamic.json", rows);
 			writeCsvFile(opt.outputDir / "dynamic.csv", {
-				"mode", "dynamic_resolution", "grid_size_m", "voxel_size_mm", "samples",
+				"mode", "dynamic_resolution", "format", "grid_size_m", "voxel_size_mm", "samples",
 				"clear_median_ms", "splat_median_ms", "resolve_median_ms", "seed_median_ms",
 				"flood_median_ms", "finalize_median_ms", "dynamic_build_median_ms",
 				"dynamic_build_mean_ms", "dynamic_build_std_ms", "path_trace_median_ms",
@@ -2450,6 +2452,7 @@ int main(int argc, char** argv)
 			std::cout << "\n=== Section 6: Viewer Frame Timings (960x540, 1 SPP + SVGF) ===\n";
 			const auto scenes = renderer::getPredefinedScenes();
 			renderer::PathTracerPipeline::Config cfg{};
+			cfg.allowLargeExactSdf = true; // Include the 256³ Suzanne reference in this offline sweep.
 			cfg.renderWidth = 960;
 			cfg.renderHeight = 540;
 			cfg.collectGpuTimings = true;
@@ -2597,6 +2600,10 @@ int main(int argc, char** argv)
 			cfg.enableBlueNoise = false;
 			cfg.rayBounces = 2;
 			cfg.collectGpuTimings = false;
+			cfg.reduceExactSdfStep = true;
+			cfg.allowLargeExactSdf = true; // Compare against Suzanne at every grid resolution.
+			constexpr float stepScale = renderer::PathTracerPipeline::Config::reducedSdfStepScale;
+			manifest["options"]["lighting_sdf_step_scale"] = stepScale;
 
 			renderer::PathTracerPipeline pipeline(cfg, SHADERS_PATH, ASSETS_PATH);
 
@@ -2649,6 +2656,12 @@ int main(int argc, char** argv)
 					pipeline.render(cam, 0.0, sc, w, h);
 					if (f == 0)
 					{
+						const auto& shader = pipeline.getSdfShader();
+						const GLint location = shader.getUniformLocation("u_sdfStepScale");
+						require(location >= 0, "The lighting shader has no SDF step scale.");
+						float actualStep = 0.0f;
+						glGetUniformfv(shader.id, location, &actualStep);
+						require(actualStep == stepScale, "The lighting comparison requires the same SDF step scale.");
 						mask = pipeline.readSurfaceMask();
 					}
 					const auto raw = benchmark::linearImage(pipeline.readLighting(renderer::PathTracerPipeline::LightingStage::Raw));
@@ -2775,6 +2788,7 @@ int main(int argc, char** argv)
 							{"width", w},
 							{"height", h},
 							{"raw_frames", nFrames},
+							{"sdf_step_scale", stepScale},
 							{"same_res_ref_noise_rmse", sameResRefPtr->estNoiseRmse},
 							{"rmse_vs_same_res_exact", errSame.rmse()},
 							{"mae_vs_same_res_exact", errSame.mae},
@@ -2837,6 +2851,7 @@ int main(int argc, char** argv)
 								{"width", w},
 								{"height", h},
 								{"raw_frames", nFrames},
+								{"sdf_step_scale", stepScale},
 								{"same_res_ref_noise_rmse", ref256.estNoiseRmse},
 								{"rmse_vs_same_res_exact", nullptr},
 								{"mae_vs_same_res_exact", nullptr},
@@ -2860,7 +2875,7 @@ int main(int argc, char** argv)
 			summary["lighting"] = rows;
 			writeJsonFile(opt.outputDir / "lighting.json", rows);
 			writeCsvFile(opt.outputDir / "lighting.csv", {
-				"scene", "resolution", "method", "variant", "format", "width", "height", "raw_frames",
+				"scene", "resolution", "method", "variant", "format", "width", "height", "raw_frames", "sdf_step_scale",
 				"same_res_ref_noise_rmse", "rmse_vs_same_res_exact", "mae_vs_same_res_exact",
 				"lum_bias_vs_same_res", "psnr1_vs_same_res_db", "ssim_vs_same_res",
 				"hi_res_ref", "rmse_vs_hi_res_exact", "mae_vs_hi_res_exact",
