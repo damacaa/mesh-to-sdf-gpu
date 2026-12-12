@@ -22,7 +22,7 @@ uniform float u_sdfTextureWorldSize;
 uniform vec3 u_sdfTextureOffset;
 uniform int u_sdfTextureMaterialId;
 uniform int u_unsignedMeshDistance;
-uniform int u_approximateMeshDistance;
+uniform float u_sdfStepScale;
 
 // Spatiotemporal Blue Noise (STBN) textures
 uniform sampler3D t_stbn0;              // RGB: 3D vector, A: 1D scalar void-and-cluster
@@ -443,13 +443,13 @@ RayHit rayMarch(vec3 ro, vec3 rd, float startDistance, float maxDistance, bool o
 			return RayHit(traveled, false, false);
 
 		float advance = useVolume ? abs(distance) : distance;
-		if (fromVolume && u_approximateMeshDistance == 1)
+		if (fromVolume && u_sdfStepScale < 1.0)
 		{
 			vec3 q = abs(p - u_sdfTextureOffset);
 			if (all(lessThanEqual(q, vec3(u_sdfTextureWorldSize * 0.5))))
 			{
-				// Keep a safety margin where approximate grid distances can slightly overestimate.
-				advance *= 0.85;
+				// Apply the safety margin only inside the volume.
+				advance *= u_sdfStepScale;
 			}
 		}
 		previousT = traveled;

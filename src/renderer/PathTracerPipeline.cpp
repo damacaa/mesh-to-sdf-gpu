@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -59,7 +61,6 @@ namespace renderer
 	{
 		m_boundsShader = Shader(shadersRoot + "/3d/volume_bounds.vert", shadersRoot + "/3d/volume_bounds.frag");
 		m_boxShader = Shader(shadersRoot + "/3d/stretching_box.vert", shadersRoot + "/3d/gbuffer.frag");
-		glGenVertexArrays(1, &m_proceduralVao);
 		m_gbufferShader = Shader(shadersRoot + "/3d/geometry.vert", shadersRoot + "/3d/gbuffer.frag");
 		m_sdfShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/3d/sdf_raymarching.frag");
 		m_temporalShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/denoise/svgf_temporal.frag");
@@ -73,13 +74,11 @@ namespace renderer
 		{
 			m_sdfShader.addDefine("ANTIALIASING");
 		}
-		std::string dynamicModelPath = assetsRoot + "/monkey/demo.gltf";
-		if (std::filesystem::exists(dynamicModelPath))
-		{
-			m_dynamicModel.loadGLTF(dynamicModelPath);
-			const auto facingEntrance = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0, 1, 0));
-			m_dynamicMeshTransform = facingEntrance * m_dynamicModel.computeFitTransform(defaultDynamicModelExtent, glm::vec3(0), 0.33f);
-		}
+		const std::string dynamicModelPath = assetsRoot + "/monkey/demo.gltf";
+		if (!m_dynamicModel.loadGLTF(dynamicModelPath))
+			throw std::runtime_error("Cannot load the dynamic model " + dynamicModelPath);
+		const auto facingEntrance = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0, 1, 0));
+		m_dynamicMeshTransform = facingEntrance * m_dynamicModel.computeFitTransform(defaultDynamicModelExtent, glm::vec3(0), 0.33f);
 
 		// Load Spatiotemporal Blue Noise (STBN) textures
 		std::string stbn0Path = assetsRoot + "/stbn/stbn0.bin";
@@ -99,6 +98,7 @@ namespace renderer
 		auto predefinedScenes = getPredefinedScenes();
 		initSceneTextures(predefinedScenes);
 		resize(m_config.renderWidth, m_config.renderHeight);
+		glGenVertexArrays(1, &m_proceduralVao);
 	}
 
 	PathTracerPipeline::~PathTracerPipeline()
@@ -263,12 +263,45 @@ namespace renderer
 	{
 		m_sceneVolumes.clear();
 		m_sceneVolumes.resize(scenes.size());
-		m_referenceSdfTexture.dispose();
-		m_refResolution = 0;
+		discardReference();
 		m_lastSdfStats = SdfStats{};
 	}
 
-	static std::string resolveSdfModelPath(const std::string& modelPath);
+	void PathTracerPipeline::selectSdfModel(const std::string& modelPath)
+	{
+		// Keep the previous selection if the new mesh cannot load.
+		loadSdfModel(resolveSdfModelPath(modelPath));
+		m_config.sdfModelPath = modelPath;
+		clearAccumulatedSdfSeeds();
+	}
+
+	void PathTracerPipeline::selectSdfMethod(SdfMethod method)
+	{
+		m_config.sdfMethod = method;
+		m_config.realtimeSdfUpdate = method == SdfMethod::JfaCameraGBuffer;
+		if (m_config.realtimeSdfUpdate) clearAccumulatedSdfSeeds();
+	}
+
+	bool PathTracerPipeline::canRunExactSdf(const Model& model, int resolution) const
+	{
+		// Limit triangle tests per dispatch. Divide first to avoid integer overflow.
+		constexpr std::uint64_t maxTriangleTests = 10'000'000'000ULL;
+		const auto side = static_cast<std::uint64_t>(std::max(resolution, 8));
+		return m_config.allowLargeExactSdf || model.getTriangleCount() <= maxTriangleTests / side / side / side;
+	}
+
+	bool PathTracerPipeline::canRunExactSdf() const
+	{
+		return canRunExactSdf(m_sdfModel, m_config.sdfTextureResolution);
+	}
+
+	void PathTracerPipeline::discardReference()
+	{
+		m_referenceSdfTexture.dispose();
+		m_refResolution = 0;
+		m_lastSdfStats.hasReferenceComparison = false;
+		m_config.sliceViewMode = 0;
+	}
 
 	void PathTracerPipeline::setScene(const SceneDefinition& scene, int sceneIndex)
 	{
@@ -284,7 +317,7 @@ namespace renderer
 		m_config.sdfFormat = scene.sdfFormat;
 		m_config.sdfModelPath = scene.sdfModelPath;
 		m_config.autoFitSdfMesh = scene.autoFitSdfMesh;
-		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate;
+		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate && scene.sdfMethod != SdfMethod::ExactBaseline;
 		m_config.accumulateCameraSdfSeeds = scene.accumulateCameraSdfSeeds;
 		m_config.unsignedMeshDistance = scene.unsignedMeshDistance;
 		m_config.showTexturedMeshes = scene.showTexturedMeshes;
@@ -308,15 +341,10 @@ namespace renderer
 			&& (m_refResolution != m_config.sdfTextureResolution
 				|| m_refWorldSize != m_config.sdfTextureWorldSize
 				|| m_refWorldOffset != m_config.sdfTextureOffset
-				|| m_refModelPath != m_config.sdfModelPath
+				|| m_refModelPath != resolveSdfModelPath(m_config.sdfModelPath)
 				|| m_refAutoFit != m_config.autoFitSdfMesh
 				|| m_refUnsignedDistance != m_config.unsignedMeshDistance);
-		if (refMismatch)
-		{
-			m_referenceSdfTexture.dispose();
-			m_refResolution = 0;
-			m_lastSdfStats.hasReferenceComparison = false;
-		}
+		if (refMismatch) discardReference();
 
 		if (m_config.enableSdf3DTexture)
 		{
@@ -389,33 +417,16 @@ namespace renderer
 		return mask;
 	}
 
-	static std::string resolveSdfModelPath(const std::string& modelPath)
+	std::string PathTracerPipeline::resolveSdfModelPath(const std::string& modelPath) const
 	{
-		if (modelPath.empty())
-		{
-			return "";
-		}
-		if (std::filesystem::exists(modelPath))
-		{
-			return modelPath;
-		}
-#ifdef ASSETS_PATH
-		const std::string assetsDir = ASSETS_PATH;
-		const std::string directPath = assetsDir + "/" + modelPath;
-		if (std::filesystem::exists(directPath))
-		{
-			return directPath;
-		}
-		if (modelPath.rfind("assets/", 0) == 0)
-		{
-			const std::string strippedPath = assetsDir + "/" + modelPath.substr(7);
-			if (std::filesystem::exists(strippedPath))
-			{
-				return strippedPath;
-			}
-		}
-#endif
-		return modelPath;
+		if (modelPath.empty()) return {};
+		const std::filesystem::path path(modelPath);
+		if (path.is_absolute()) return path.string();
+
+		// Scene definitions include the assets directory. Custom paths can omit it.
+		const auto relative = path.lexically_normal();
+		const auto local = *relative.begin() == "assets" ? relative.lexically_relative("assets") : relative;
+		return (std::filesystem::path(m_assetsRoot) / local).lexically_normal().string();
 	}
 
 	void PathTracerPipeline::loadSdfModel(const std::string& resolvedPath)
@@ -428,17 +439,10 @@ namespace renderer
 		else if (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid())
 		{
 			Model loadedModel;
-			if (loadedModel.loadGLTF(resolvedPath))
-			{
-				m_sdfModel = std::move(loadedModel);
-				m_loadedSdfModelPath = resolvedPath;
-			}
-			else
-			{
-				m_sdfModel = Model();
-				m_loadedSdfModelPath.clear();
-				std::cerr << "PathTracerPipeline: Failed to load SDF mesh: " << resolvedPath << std::endl;
-			}
+			if (!loadedModel.loadGLTF(resolvedPath))
+				throw std::runtime_error("Cannot load the SDF mesh " + resolvedPath);
+			m_sdfModel = std::move(loadedModel);
+			m_loadedSdfModelPath = resolvedPath;
 		}
 	}
 
@@ -466,6 +470,16 @@ namespace renderer
 		loadSdfModel(resolvedPath);
 
 		const int res = std::max(resolution, 8);
+		// A mesh or grid change can make the current method too expensive.
+		if (!canRunExactSdf(m_sdfModel, res))
+		{
+			discardReference();
+			if (method == SdfMethod::ExactBaseline)
+			{
+				method = SdfMethod::JfaVoxelShell;
+				selectSdfMethod(method);
+			}
+		}
 		SdfGenerationParams params{};
 		params.method = method;
 		params.jfaVariant = jfaVariant;
@@ -496,7 +510,7 @@ namespace renderer
 			m_pendingSdfBuildMs += m_lastSdfStats.totalGpuMs;
 		}
 
-		if (m_referenceSdfTexture.id != 0 && !m_config.realtimeSdfUpdate)
+		if (m_referenceSdfTexture.id != 0)
 		{
 			const bool matchesRef = (m_refResolution == res
 				&& m_refWorldSize == worldSize
@@ -504,15 +518,13 @@ namespace renderer
 				&& m_refModelPath == resolvedPath
 				&& m_refAutoFit == autoFit
 				&& m_refUnsignedDistance == params.unsignedDistance);
-			if (matchesRef)
+			if (!matchesRef)
+			{
+				discardReference();
+			}
+			else if (!m_config.realtimeSdfUpdate)
 			{
 				m_sdfGenerator.computeErrorMetrics(m_sceneVolumes[sceneIndex].distance, m_referenceSdfTexture, m_lastSdfStats);
-			}
-			else
-			{
-				m_referenceSdfTexture.dispose();
-				m_refResolution = 0;
-				m_lastSdfStats.hasReferenceComparison = false;
 			}
 		}
 	}
@@ -548,6 +560,13 @@ namespace renderer
 		{
 			return;
 		}
+		const std::string resolvedPath = resolveSdfModelPath(m_config.sdfModelPath);
+		loadSdfModel(resolvedPath);
+		if (!canRunExactSdf())
+		{
+			discardReference();
+			return;
+		}
 		if (m_currentSceneIndex >= static_cast<int>(m_sceneVolumes.size()))
 		{
 			m_sceneVolumes.resize(m_currentSceneIndex + 1);
@@ -555,17 +574,6 @@ namespace renderer
 		if (m_sceneVolumes[m_currentSceneIndex].distance.id == 0)
 		{
 			generateSdf3DTexture(m_currentSceneIndex);
-		}
-
-		const std::string resolvedPath = resolveSdfModelPath(m_config.sdfModelPath);
-		if (!resolvedPath.empty() && (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid()))
-		{
-			Model loadedModel;
-			if (loadedModel.loadGLTF(resolvedPath))
-			{
-				m_sdfModel = std::move(loadedModel);
-				m_loadedSdfModelPath = resolvedPath;
-			}
 		}
 
 		const int res = std::max(m_config.sdfTextureResolution, 8);
@@ -709,6 +717,7 @@ namespace renderer
 			return;
 		SdfGenerationParams params;
 		params.method = SdfMethod::ExactBaseline;
+		params.format = SdfFormat::R32F;
 		params.unsignedDistance = false;
 		params.resolution = resolution;
 		params.worldSize = gridSize;
@@ -782,12 +791,25 @@ namespace renderer
 		glBindVertexArray(0);
 	}
 
+	SdfFormat PathTracerPipeline::readDynamicSdfFormat() const
+	{
+		if (!m_dynamicDistance.id)
+			throw std::logic_error("Build the dynamic SDF before reading its format.");
+
+		GLint format = 0;
+		glGetTextureLevelParameteriv(m_dynamicDistance.id, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+		if (format == GL_R16F) return SdfFormat::R16F;
+		if (format == GL_R32F) return SdfFormat::R32F;
+		throw std::runtime_error("The dynamic SDF has an unsupported texture format.");
+	}
+
 	void PathTracerPipeline::buildDynamicField(const AsyncStageTimestamps* stageTimestamps)
 	{
 		if (!m_dynamicDistance.id)
 			m_dynamicSdfGenerator.init(m_shadersRoot);
 
 		SdfGenerationParams params;
+		params.format = SdfFormat::R16F;
 		params.resolution = clampedDynamicResolution(m_config.dynamicResolution);
 		params.worldSize = clampedDynamicGridSize(m_config.dynamicGridSize);
 		params.worldOffset = glm::vec3(0);
@@ -888,7 +910,8 @@ namespace renderer
 			drawStaticModel(camera, true);
 		const bool useDynamicMesh = m_config.dynamicObject == DynamicObject::MovingMesh;
 		m_hasDynamicField = scene.hasDynamicObject && (!useDynamicMesh || m_dynamicModel.isValid());
-		const bool useReference = m_hasDynamicField && useDynamicMesh && m_config.useDynamicReference;
+		const bool useReference = m_hasDynamicField && useDynamicMesh && m_config.useDynamicReference
+			&& canRunExactSdf(m_dynamicModel, m_config.dynamicResolution);
 		const glm::vec3 previousCenter = m_dynamicCenter;
 		const glm::mat3 previousRotation = m_dynamicRotation;
 		if (m_hasDynamicField)
@@ -1011,8 +1034,9 @@ namespace renderer
 			m_sdfShader.setUniform("u_sdfTextureOffset", m_config.sdfTextureOffset);
 			m_sdfShader.setUniform("u_sdfTextureMaterialId", m_config.sdfTextureMaterialId);
 			m_sdfShader.setUniform("u_unsignedMeshDistance", m_config.unsignedMeshDistance ? 1 : 0);
-			m_sdfShader.setUniform("u_approximateMeshDistance",
-				(m_config.sdfMethod != SdfMethod::ExactBaseline || m_config.unsignedMeshDistance) ? 1 : 0);
+			const bool reduceStep = m_config.reduceExactSdfStep || m_config.unsignedMeshDistance
+				|| m_config.sdfMethod != SdfMethod::ExactBaseline;
+			m_sdfShader.setUniform("u_sdfStepScale", reduceStep ? Config::reducedSdfStepScale : 1.0f);
 
 			// Materials
 			for (int i = 0; i < 16; ++i)

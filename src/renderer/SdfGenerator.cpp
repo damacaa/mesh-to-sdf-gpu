@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iostream>
+#include <utility>
 #include <vector>
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -150,6 +151,8 @@ namespace renderer
 		, m_cachedSsboAabbMax(other.m_cachedSsboAabbMax)
 		, m_cachedSsboTransform(other.m_cachedSsboTransform)
 		, m_timeQuery(other.m_timeQuery)
+		, m_captureDispatch(std::exchange(other.m_captureDispatch, 0))
+		, m_lastCapture(other.m_lastCapture)
 		, m_atomicSeedTex(std::move(other.m_atomicSeedTex))
 		, m_windingDeltaTex(std::move(other.m_windingDeltaTex))
 		, m_seedPosTex{ std::move(other.m_seedPosTex[0]), std::move(other.m_seedPosTex[1]) }
@@ -210,6 +213,8 @@ namespace renderer
 			m_cachedSsboAabbMax = other.m_cachedSsboAabbMax;
 			m_cachedSsboTransform = other.m_cachedSsboTransform;
 			m_timeQuery = other.m_timeQuery;
+			m_captureDispatch = std::exchange(other.m_captureDispatch, 0);
+			m_lastCapture = other.m_lastCapture;
 			m_atomicSeedTex = std::move(other.m_atomicSeedTex);
 			m_windingDeltaTex = std::move(other.m_windingDeltaTex);
 			m_seedPosTex[0] = std::move(other.m_seedPosTex[0]);
@@ -269,6 +274,7 @@ namespace renderer
 		m_gbufferShader = Shader(shadersRoot + "/3d/geometry.vert", shadersRoot + "/3d/gbuffer.frag");
 
 		glGenQueries(1, &m_timeQuery);
+		glCreateBuffers(1, &m_captureDispatch);
 	}
 
 	void SdfGenerator::dispose()
@@ -303,6 +309,12 @@ namespace renderer
 			m_timeQuery = 0;
 		}
 
+		if (m_captureDispatch != 0)
+		{
+			glDeleteBuffers(1, &m_captureDispatch);
+			m_captureDispatch = 0;
+		}
+		m_lastCapture = {};
 		m_atomicSeedTex.dispose();
 		m_windingDeltaTex.dispose();
 		m_seedPosTex[0].dispose();
@@ -390,6 +402,10 @@ namespace renderer
 			GL_RGBA32F, GL_RGBA, GL_FLOAT, nullptr,
 			GL_NEAREST, GL_CLAMP_TO_EDGE);
 
+		// The resolve pass sets the X count only when a seed changes.
+		const GLuint groups = divUp(resolution, 4);
+		const GLuint command[] = { 0, groups, groups };
+		glNamedBufferData(m_captureDispatch, sizeof(command), command, GL_DYNAMIC_COPY);
 		m_allocatedJfaRes = resolution;
 		m_persistentSeedsValid = false;
 	}
@@ -502,14 +518,17 @@ namespace renderer
 		const int res = std::max(8, params.resolution);
 		const GLenum glFormat = (params.format == SdfFormat::R16F) ? GL_R16F : GL_R32F;
 
-		if (outputTexture.id == 0
+		const bool allocateOutput = outputTexture.id == 0
 			|| outputTexture.getWidth() != res
 			|| outputTexture.getHeight() != res
 			|| outputTexture.getDepth() != res
-			|| outputTexture.getInternalFormat() != glFormat)
+			|| outputTexture.getInternalFormat() != glFormat;
+		if (allocateOutput)
 		{
 			outputTexture.allocate(res, res, res, glFormat);
 		}
+		if (!capture)
+			m_lastCapture = {};
 
 		const size_t voxelCount = static_cast<size_t>(res) * static_cast<size_t>(res) * static_cast<size_t>(res);
 		const size_t outBytesPerVoxel = (params.format == SdfFormat::R16F) ? 2u : 4u;
@@ -625,6 +644,9 @@ namespace renderer
 			|| m_persistentWorldOffset != params.worldOffset
 			|| m_persistentModelTransform != params.modelTransform;
 		const bool clearPersistent = useAccumulation && (params.resetAccumulatedSeeds || persistentMismatch);
+		const bool rigidCapture = capture && useAccumulation;
+		const CaptureField field{ outputTexture.id, params.jfaVariant, params.shellHalfThicknessVoxels, params.unsignedDistance };
+		const bool reuseField = rigidCapture && !clearPersistent && !allocateOutput && field == m_lastCapture;
 		if (!useAccumulation)
 		{
 			m_persistentSeedsValid = false;
@@ -701,6 +723,7 @@ namespace renderer
 				m_jfaSeedResolveShader.setUniform("u_triangleCount", triCount);
 				m_jfaSeedResolveShader.setUniform("u_resolveMode", 0);
 				m_jfaSeedResolveShader.setUniform("u_accumulateSeeds", 0);
+				m_jfaSeedResolveShader.setUniform("u_trackChanges", 0);
 				m_jfaSeedResolveShader.dispatch(groups4, groups4, groups4);
 				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 			}
@@ -752,9 +775,21 @@ namespace renderer
 				m_jfaSeedResolveShader.setUniform("u_triangleCount", triCount);
 				m_jfaSeedResolveShader.setUniform("u_resolveMode", 1);
 				m_jfaSeedResolveShader.setUniform("u_accumulateSeeds", useAccumulation ? 1 : 0);
+				m_jfaSeedResolveShader.setUniform("u_trackChanges", reuseField ? 1 : 0);
+				if (reuseField)
+				{
+					glClearNamedBufferSubData(m_captureDispatch, GL_R32UI, 0, sizeof(GLuint), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+					glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_captureDispatch);
+				}
 				glUniform2i(m_jfaSeedResolveShader.getUniformLocation("u_atlasSize"), gbufW, gbufH);
 				m_jfaSeedResolveShader.dispatch(groups4, groups4, groups4);
-				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
+				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+					| (reuseField ? GL_COMMAND_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT : 0));
+				if (reuseField)
+				{
+					glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, 0);
+					glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, m_captureDispatch);
+				}
 			}
 		});
 		if (stageTimestamps)
@@ -774,6 +809,13 @@ namespace renderer
 		glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, 0);
 
 		// 2. 3D Jump Flooding pass
+		// Zero work groups preserve the previous field without a GPU readback.
+		auto dispatchVolume = [&](const ComputeShader& shader) {
+			if (reuseField)
+				glDispatchComputeIndirect(0);
+			else
+				shader.dispatch(groups4, groups4, groups4);
+		};
 		int readIdx = 0;
 		const std::vector<int> steps = buildJfaSteps(res, params.jfaVariant);
 		stats.floodGpuMs = measureGpuPass(timeQuery, [&]() {
@@ -790,7 +832,7 @@ namespace renderer
 				m_seedPosTex[writeIdx].bindImage(2, GL_WRITE_ONLY);
 				m_seedNormTex[writeIdx].bindImage(3, GL_WRITE_ONLY);
 				m_jfaStepShader.setUniform("u_stepSize", stepSize);
-				m_jfaStepShader.dispatch(groups4, groups4, groups4);
+				dispatchVolume(m_jfaStepShader);
 				m_jfaStepShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 				readIdx = writeIdx;
 			}
@@ -855,7 +897,8 @@ namespace renderer
 			const float voxelSize = params.worldSize / static_cast<float>(res);
 			finalizeShader.setUniform("u_shellHalfThickness", std::max(0.0f, params.shellHalfThicknessVoxels) * voxelSize);
 			finalizeShader.setUniform("u_useWindingVotes", useWindingVotes ? 1 : 0);
-			finalizeShader.dispatch(groups4, groups4, groups4);
+			finalizeShader.setUniform("u_checkOppositeFace", rigidCapture ? 1 : 0);
+			dispatchVolume(finalizeShader);
 			finalizeShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL_TEXTURE_FETCH_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT);
 		});
 		if (stageTimestamps)
@@ -863,6 +906,9 @@ namespace renderer
 			markTimestamp(stageTimestamps->finalizeEnd);
 		}
 
+		if (reuseField)
+			glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, 0);
+		m_lastCapture = rigidCapture ? field : CaptureField{};
 		stats.totalGpuMs = stats.seedGpuMs + stats.floodGpuMs + stats.finalizeGpuMs;
 		return stats;
 	}

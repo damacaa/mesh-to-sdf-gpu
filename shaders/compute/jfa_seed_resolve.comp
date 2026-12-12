@@ -16,6 +16,11 @@ layout(std430, binding = 0) readonly buffer TriangleBuffer
 	GpuTriangle triangles[];
 };
 
+layout(std430, binding = 1) buffer DispatchCommand
+{
+	uint groupsX;
+};
+
 uniform sampler2D t_gbufferWorldPos;
 uniform sampler2D t_gbufferNormal;
 
@@ -26,6 +31,7 @@ uniform uint u_triangleCount;
 uniform int u_resolveMode; // 0 = Triangle SSBO, 1 = G-Buffer Atlas
 uniform ivec2 u_atlasSize;
 uniform int u_accumulateSeeds;
+uniform int u_trackChanges;
 uniform vec3 u_captureOrigin;
 uniform mat3 u_captureInvRotation;
 
@@ -100,18 +106,34 @@ void main()
 
 	if (u_accumulateSeeds == 1)
 	{
+		bool replace = true;
 		if (prevPos.w > 0.5)
 		{
 			vec3 prevDiff = prevPos.xyz - voxelPos;
 			vec3 currDiff = resolvedPos.xyz - voxelPos;
-			if (dot(prevDiff, prevDiff) < dot(currDiff, currDiff))
+			if (u_trackChanges != 0)
 			{
-				resolvedPos = prevPos;
-				resolvedNorm = prevNorm;
+				// Ignore small changes from pixel sampling as the rigid mesh moves.
+				float tolerance = u_worldSize / float(u_resolution.x) / 256.0;
+				replace = length(currDiff) + tolerance < length(prevDiff);
+			}
+			else
+			{
+				replace = dot(currDiff, currDiff) <= dot(prevDiff, prevDiff);
 			}
 		}
-		imageStore(u_persistentSeedPosTex, coord, resolvedPos);
-		imageStore(u_persistentSeedNormTex, coord, resolvedNorm);
+		if (replace)
+		{
+			imageStore(u_persistentSeedPosTex, coord, resolvedPos);
+			imageStore(u_persistentSeedNormTex, coord, resolvedNorm);
+			if (u_trackChanges != 0)
+				atomicExchange(groupsX, gl_NumWorkGroups.x);
+		}
+		else
+		{
+			resolvedPos = prevPos;
+			resolvedNorm = prevNorm;
+		}
 	}
 
 	imageStore(u_seedPosTex, coord, resolvedPos);

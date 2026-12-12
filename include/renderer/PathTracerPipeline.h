@@ -70,8 +70,13 @@ namespace renderer
 			std::string sdfModelPath = "assets/monkey/demo.gltf";
 			bool autoFitSdfMesh = true;
 			bool realtimeSdfUpdate = false;
+			// Only the offline benchmark needs larger exact volumes.
+			bool allowLargeExactSdf = false;
 			bool accumulateCameraSdfSeeds = true;
 			bool unsignedMeshDistance = false;
+			// Use the same step for the signed reference and JFA in paired lighting tests.
+			bool reduceExactSdfStep = false;
+			static constexpr float reducedSdfStepScale = 0.85f;
 
 			// 2D Orthogonal SDF Slice Inspector
 			bool enableSliceInspector = false;
@@ -98,6 +103,9 @@ namespace renderer
 
 		void resize(unsigned int width, unsigned int height);
 		void setScene(const SceneDefinition& scene, int sceneIndex = 0);
+		void selectSdfModel(const std::string& modelPath);
+		void selectSdfMethod(SdfMethod method);
+		bool canRunExactSdf() const;
 		void resetAccumulation(bool resetTemporal = false);
 		void generateSdf3DTexture(int sceneIndex);
 		void generateSdf3DTexture(
@@ -139,6 +147,7 @@ namespace renderer
 		// Read linear RGB before contrast, gamma, and FXAA. Rows start at the bottom.
 		std::vector<glm::vec4> readLighting(LightingStage stage) const;
 		std::vector<unsigned char> readSurfaceMask() const;
+		SdfFormat readDynamicSdfFormat() const;
 		void restartSampling(int seed = 0);
 		bool isBlueNoiseAvailable() const { return m_blueNoiseAvailable; }
 		void saveScreenshot(const std::string& filename);
@@ -154,6 +163,9 @@ namespace renderer
 		std::string m_shadersRoot;
 		std::string m_assetsRoot;
 
+		std::string resolveSdfModelPath(const std::string& modelPath) const;
+		bool canRunExactSdf(const Model& model, int resolution) const;
+		void discardReference();
 		void loadSdfModel(const std::string& resolvedPath);
 		void drawStaticModel(const Camera& camera, bool writeSurface);
 		void drawDynamicObject(const Camera& camera, double time);

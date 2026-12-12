@@ -146,6 +146,17 @@ namespace renderer
 		glm::vec3 m_cachedSsboAabbMax = glm::vec3(0.0f);
 		glm::mat4 m_cachedSsboTransform = glm::mat4(0.0f);
 		GLuint m_timeQuery = 0;
+		GLuint m_captureDispatch = 0;
+
+		struct CaptureField
+		{
+			GLuint texture = 0;
+			JfaVariant variant = JfaVariant::Standard;
+			float shellHalfThickness = 0.0f;
+			bool unsignedDistance = false;
+			bool operator==(const CaptureField&) const = default;
+		};
+		CaptureField m_lastCapture;
 
 		Texture3D m_atomicSeedTex;
 		Texture3D m_windingDeltaTex;
