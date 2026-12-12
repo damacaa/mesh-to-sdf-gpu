@@ -90,51 +90,45 @@ Primero se adaptó el visor previo y se comprobó el muestreo de texturas tridim
 
 \subsubsection{Gestión del proyecto}
 
-El seguimiento se realizará mediante un tablero Personal Kanban, con tareas vinculadas a los objetivos y a los hitos de entrega. Se revisará semanalmente el avance para detectar bloqueos, actualizar prioridades y registrar las desviaciones respecto a la planificación.
+En el plan inicial se previó un tablero Personal Kanban con tareas vinculadas a los objetivos y a las entregas. Se programó una revisión semanal para detectar bloqueos, actualizar prioridades y registrar desviaciones.
 
 Se utiliza Git para el control de versiones y se aplica la convención \textit{Conventional Commits}. Las revisiones con el Tutor/a de TF permiten contrastar el alcance y orientar las decisiones que afectan a la viabilidad del trabajo.
 
-\subsubsection{Distribución del trabajo entre entregas}
+\subsubsection{Distribución prevista del trabajo entre entregas}
 
-\textbf{PEC 1. Definición y planificación.} Se concretarán el problema, la motivación, los objetivos, el alcance y la planificación inicial. Esta entrega no incluirá nueva implementación del proyecto.
+\textbf{PEC 1. Definición y planificación.} Se reservó la primera entrega para delimitar el problema, justificar la propuesta y fijar los objetivos, el alcance y el calendario.
 
-\textbf{PEC 2. Estado del arte, materiales y métodos y entorno de validación.} Se desarrollarán el capítulo 2 (estado del arte e hipótesis) y el capítulo 3 (estrategia de desarrollo, herramientas, protocolo experimental y entorno de pruebas). En el plano práctico, se consolidará y verificará el visor interactivo con filtrado SVGF (OE1) y se integrará el muestreo de texturas 3D mediante volúmenes de control generados por un \textit{compute shader} preliminar (avance de OE2), despejando los riesgos de integración antes de abordar la geometría poligonal.
+\textbf{PEC 2. Estado del arte y métodos.} Se previó revisar la literatura, formular las hipótesis y definir el protocolo experimental. En el visor se planificó la integración de SVGF (OE1) y del muestreo de texturas tridimensionales de control (OE2).
 
-\textbf{PEC 3. Diseño e implementación de generadores volumétricos a partir de mallas.} Se redactará el capítulo 4 (diseño y arquitectura) y se implementarán la carga y empaquetado de mallas en \textit{buffers} SSBO, el generador base de referencia punto-triángulo (OE3), el generador alternativo basado en captura de superficie y propagación JFA 3D (OE4) y el inspector de cortes bidimensionales (OE5). Se realizarán las primeras comprobaciones numéricas y mediciones comparativas.
+\textbf{PEC 3. Diseño e implementación.} Se programaron la carga de mallas en la GPU, el cálculo de referencia punto-triángulo (OE3), la alternativa con JFA 3D (OE4) y el inspector de cortes (OE5). Se incluyeron las primeras comprobaciones numéricas.
 
-\textbf{PEC 4. Evaluación y cierre.} Se completará la batería experimental, se analizarán los resultados y se redactarán las conclusiones. También se consolidará la memoria y se preparará la presentación y defensa en vídeo.
+\textbf{PEC 4. Evaluación y cierre.} Se reservaron para esta fase la evaluación comparativa (OE6), el análisis de resultados, la redacción de las conclusiones y la preparación de la defensa.
 
 \subsection{Planificación del trabajo}
 
 \subsubsection{Recursos necesarios}
 
-\textbf{Hardware.} Se prevé utilizar una estación de trabajo con procesador multinúcleo x86-64, al menos 16 GB de memoria RAM y una tarjeta gráfica dedicada compatible con OpenGL 4.6, \textit{compute shaders} y texturas tridimensionales con acceso mediante \textit{shader image load/store}. Las resoluciones de trabajo se ajustarán a la memoria disponible y a los resultados de las pruebas.
+\textbf{Hardware.} Se previó utilizar una estación de trabajo con procesador multinúcleo x86-64, al menos 16 GB de memoria RAM y una tarjeta gráfica dedicada compatible con OpenGL 4.6, \textit{compute shaders} y texturas tridimensionales con acceso mediante \textit{shader image load/store}. Las resoluciones de trabajo debían ajustarse a la memoria disponible y a los resultados de las pruebas.
 
-\textbf{Software y entorno de desarrollo.} Se utilizará GNU/Linux, un compilador compatible con C++20 ---GCC o Clang---, CMake 3.20 o superior y Visual Studio Code. RenderDoc y las herramientas de monitorización de GPU servirán para inspeccionar recursos y analizar el comportamiento de la aplicación.
+\textbf{Software y entorno de desarrollo.} Se previó utilizar GNU/Linux, un compilador compatible con C++20 ---GCC o Clang---, CMake 3.20 o superior y Visual Studio Code. RenderDoc y las herramientas de monitorización de GPU se contemplaron para inspeccionar recursos y analizar el comportamiento de la aplicación.
 
-\textbf{Bibliotecas.} La aplicación utilizará SDL3, GLM, nlohmann/json y Dear ImGui para la gestión de ventanas y entrada, las operaciones matemáticas, la importación de mallas glTF/GLB y la interfaz.
+\textbf{Bibliotecas.} Se seleccionaron SDL3, GLM, nlohmann/json y Dear ImGui para la gestión de ventanas y entrada, las operaciones matemáticas, la importación de mallas glTF/GLB y la interfaz.
 
 \textbf{Modelos de prueba.} Se emplean geometrías de control, la malla Suzanne, una escena basada en Cornell Box y la escena Crytek Sponza. El importador admite glTF 2.0 y su variante binaria GLB.
 
 \subsubsection{Dedicación y seguimiento}
 
-La planificación se elaborará a partir de una dedicación estimada de \textbf{20 horas semanales} (correspondiente a los 12 créditos ECTS de la asignatura, con un total estimado de 300 horas distribuidas a lo largo del semestre), que incluirá investigación, desarrollo, pruebas, documentación y revisión de las entregas.
+Se estimó una dedicación de \textbf{20 horas semanales}, con un total de 300 horas para los 12 créditos ECTS. La estimación incluyó investigación, desarrollo, pruebas, documentación y revisión.
 
-La implementación principal se concentrará en el periodo correspondiente a la PEC 3. La documentación se mantendrá durante todas las fases, y la preparación del procedimiento de medición deberá quedar avanzada antes de comenzar la batería experimental final.
+Se concentró la programación de los generadores en la PEC~3 y se distribuyó la documentación a lo largo del semestre. Se previó preparar el procedimiento de medición antes de la batería final.
 
-La disponibilidad durante el periodo final se tendrá en cuenta al concretar la dedicación. La entrega final de la PEC 4 se realizará el 23 de diciembre de 2026, concluyendo el trabajo antes del receso navideño. Si fuera necesario resolver incidencias durante la recta final, se ajustará el número de configuraciones experimentales secundarias, preservando la validez de la comparación principal entre los dos métodos.
+Como medida de contingencia se contempló reducir el número de configuraciones secundarias sin alterar la comparación principal entre los generadores.
 
-El seguimiento semanal permitirá contrastar el trabajo realizado con el previsto y justificar las modificaciones del calendario.
+En la sección~\ref{sec:seguimiento_planificacion} se contrasta el calendario inicial con las fechas de ejecución y se justifican las desviaciones.
 
-\subsubsection{Hitos por PEC}
+\subsubsection{Fechas previstas de entrega}
 
-\textbf{PEC 1 --- 11/10/2026: definición del proyecto e introducción.} Se completarán la ficha del trabajo y el capítulo 1 de la memoria, con la justificación, los objetivos, el impacto, la metodología y la planificación. También se organizarán el repositorio y la documentación inicial.
-
-\textbf{PEC 2 --- 08/11/2026: estado del arte, materiales y métodos y consolidación del visor base.} Se redactarán el capítulo 2 (estado del arte e hipótesis) y el capítulo 3 (estrategia de desarrollo, herramientas, protocolo experimental y entorno de validación). En el plano práctico, se consolidará y verificará el visor interactivo con reducción de ruido SVGF sobre primitivas analíticas definidas en el shader (OE1), incorporando a continuación la visualización y muestreo de texturas 3D de distancia (\texttt{GL\_TEXTURE\_3D}) generadas también a partir de primitivas analíticas de prueba (avance de OE2).
-
-\textbf{PEC 3 --- 29/11/2026: diseño, implementación de generadores sobre mallas y resultados intermedios.} Se desarrollará el capítulo 4 (diseño y arquitectura) y se sustituirá el generador procedimental de prueba por la lectura de mallas poligonales en GPU mediante \textit{buffers} SSBO, implementando el generador base de referencia (OE3) y la alternativa acelerada mediante rasterización y JFA 3D (OE4). Se incorporará el visor de cortes ortogonales 2D (OE5) y se conectarán los volúmenes generados con el trazador de iluminación (consolidación de OE2). La entrega incluirá las primeras comprobaciones numéricas y mediciones comparativas.
-
-\textbf{PEC 4 --- 23/12/2026: resultados, memoria final y defensa.} Se completarán las pruebas, el análisis del capítulo 5 y las conclusiones del capítulo 6. Se revisará el diseño documentado y se consolidará la memoria. La presentación y la grabación de la defensa se prepararán antes del margen final de contingencia.
+En el plan inicial se fijaron el 11 de octubre para la PEC~1, el 8 de noviembre para la PEC~2, el 29 de noviembre para la PEC~3 y el 23 de diciembre de 2026 para la PEC~4.
 
 \subsubsection{Cronograma}
 
@@ -166,11 +160,11 @@ La Tabla~\ref{tab:cronograma} recoge la planificación del proyecto. En la PEC~2
   \end{tabularx}
 \end{table}
 
-La entrega final está prevista para el 23 de diciembre de 2026. El margen de contingencia no se considerará tiempo disponible para añadir funcionalidades nuevas, sino una reserva para resolver incidencias y corregir los entregables.
+Se reservó el periodo del 21 al 23 de diciembre para resolver incidencias y comprobar los entregables.
 
 \subsubsection{Riesgos y medidas de mitigación}
 
-La Tabla~\ref{tab:riesgos} recoge los principales riesgos técnicos y organizativos. Las valoraciones de probabilidad e impacto son iniciales y se revisarán conforme avance el proyecto.
+La Tabla~\ref{tab:riesgos} recoge la valoración inicial de los riesgos técnicos y organizativos. En la Tabla~\ref{tab:reevaluacion_riesgos} se analiza su evolución.
 
 \begin{table}[htbp]
   \centering
@@ -195,9 +189,9 @@ Las medidas de contingencia darán prioridad a obtener resultados comparables y 
 Al término del proyecto se dispone de tres productos integrados en el repositorio:
 
 \begin{itemize}
-  \item \textbf{Generadores de SDF en GPU.} Un método exacto de referencia basado en distancias punto-triángulo con ángulos sólidos (\texttt{ExactBaseline}) y un método aproximado con propagación JFA 3D y tres modalidades de captura superficial (\texttt{JfaVoxelShell}, \texttt{JfaGBufferSplat} y \texttt{JfaCameraGBuffer}).
+  \item \textbf{Generadores de SDF en GPU.} En la referencia (\texttt{ExactBaseline}) se calcula la distancia mínima a los triángulos y se asigna el signo mediante ángulos sólidos. Se compara con la propagación JFA 3D a partir de tres modos de captura superficial (\texttt{JfaVoxelShell}, \texttt{JfaGBufferSplat} y \texttt{JfaCameraGBuffer}).
   \item \textbf{Visor interactivo.} Aplicación multiplataforma en C++20, OpenGL~4.6 y SDL3 que integra \textit{path tracing} a $1\ \text{SPP}$ sobre campos SDF estáticos y dinámicos, filtrado espaciotemporal SVGF, selector de mallas PBR e inspector de cortes ortogonales 2D.
-  \item \textbf{Banco experimental reproducible y documentación.} Pruebas automatizadas de regresión (\texttt{tfm\_\allowbreak render\_\allowbreak tests}), banco cuantitativo de generación e iluminación (\texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark}), banco auxiliar de muestreo (\texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark}), guiones de análisis gráfico en Python y la memoria técnica final.
+  \item \textbf{Evaluación y documentación.} Se incluyen pruebas de regresión, bancos de generación de SDF e iluminación, guiones de análisis en Python y la memoria técnica. En el anexo~\ref{sec:anexo_reproduccion} se indican los ejecutables y las instrucciones para reproducir los ensayos.
 \end{itemize}
 
 \subsection{Breve descripción de los otros capítulos de la memoria}

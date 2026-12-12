@@ -92,8 +92,8 @@ La Tabla~\ref{tab:inventario_assets} recoge la procedencia y el uso de la geomet
     Generadores de SDF y shaders & Desarrollo del TFM y adaptación del prototipo previo & GLSL 4.60 & Método de referencia, captura de semillas, JFA 3D, determinación del signo, trazado e inspección de cortes. \\ \hline
     Geometrías analíticas (escenas 1, 2, 3 y 5) & Desarrollo propio con funciones de \texttt{hg\_sdf} & Primitivas y operaciones booleanas en GLSL & Caja de Cornell, muestrario de materiales, pedestal con esferas emisivas y habitación con ventana. \\ \hline
     Oclusor dinámico deformable (\texttt{StretchingBox}) & Autor (desarrollo propio en el TFM) & Geometría procedimental en shader (\texttt{stretching\_box.\allowbreak vert}) & Ortoedro animado de extensión biaxial variable y espesor físico parametrizable entre $0{,}1\text{ mm}$ y $100\text{ mm}$ para estudiar fugas de luz y espesor aparente en volúmenes SDF dinámicos. \\ \hline
-    Malla poligonal \textbf{Suzanne} (\texttt{demo.gltf}) & Primitiva de Blender exportada a glTF & glTF 2.0 con datos binarios externos (\texttt{demo.bin}) & Malla de $3\,936$ triángulos utilizada en las escenas 1, 3, 4 y 5 y como objeto móvil en la escena 6. \\ \hline
-    Escena arquitectónica \textbf{Crytek Sponza} (\texttt{sponza.glb}) & M. Dabrovic y Crytek. Conversión PBR con Granite & GLB con texturas PNG externas & Malla de $262\,267$ triángulos brutos ($262\,266$ válidos en GPU tras descartar un triángulo degenerado; $34\,940$ de doble cara o con recorte/mezcla alfa) con arcos, columnas y cortinas PBR. \\ \hline
+    Malla poligonal \textbf{Suzanne} (\texttt{demo.gltf}) & Willem-Paul van Overbruggen (Blender) & glTF 2.0 con datos binarios externos (\texttt{demo.bin}) & Malla de $3\,936$ triángulos utilizada en las escenas 1, 3, 4 y 5 y como objeto móvil en la escena 6. \\ \hline
+    Escena arquitectónica \textbf{Crytek Sponza} (\texttt{sponza.glb}) & M. Dabrović y F. Meinl (Crytek). Texturas de A. Pestana. Distribución de H.-K. Arntzen & GLB con texturas PNG externas & Malla de $262\,267$ triángulos brutos ($262\,266$ válidos en GPU tras descartar un triángulo degenerado; $34\,940$ de doble cara o con recorte/mezcla alfa) con arcos, columnas y cortinas PBR. \\ \hline
     Máscaras de ruido azul \textbf{STBN} (\texttt{stbn0.bin}, \texttt{stbn1.bin}) & Terceros (NVIDIA Research, Wolfe et al. \cite{wolfe2022egsr}) & Texturas 3D binarias \texttt{GL\_RGBA8} ($128\times 128\times 64$) & Secuencias precomputadas \textit{void-and-cluster} de ruido azul espaciotemporal para estratificar el muestreo de Monte Carlo a 1 SPP y suprimir la inestabilidad temporal de baja frecuencia (\textit{temporal boiling}) en SVGF. \\ \hline
   \end{tabularx}
 \end{table}
@@ -116,7 +116,7 @@ Se utiliza un cargador de glTF 2.0 y GLB basado en \texttt{nlohmann/json}. Los g
   \begin{equation}
     \theta_k = \arccos\!\left(\text{clamp}\!\left(\frac{\mathbf{e}_{k,1} \cdot \mathbf{e}_{k,2}}{\|\mathbf{e}_{k,1}\| \, \|\mathbf{e}_{k,2}\|}, -1, 1\right)\right), \quad \mathbf{n}_v = \frac{\sum_{k} \theta_k \, \mathbf{n}_{F_k}}{\left\|\sum_{k} \theta_k \, \mathbf{n}_{F_k}\right\|}
   \end{equation}
-  Adicionalmente, cuando una primitiva pertenece a un material marcado como de doble cara (\texttt{double\allowbreak Sided}) en glTF (como las cortinas y estandartes de Crytek Sponza), dicho indicador booleano se codifica en la cuarta componente ($w = 1{,}0$) de los vectores normales del triángulo para que los generadores volumétricos excluyan las láminas abiertas del cálculo de \textit{winding number} interior/exterior.
+  Se marca cada triángulo cuyo material glTF activa \texttt{doubleSided} o utiliza el modo alfa \texttt{MASK} o \texttt{BLEND}. Se almacena la marca en la componente $w$ de las normales. El barrido axial excluye estos triángulos del recuento de cruces. En la referencia exhaustiva, tanto directa como particionada, se suman los ángulos sólidos de todos los triángulos en modo con signo. La marca describe el material y no determina si la malla está cerrada.
   \item \textbf{Empaquetado en \texttt{GpuTriangle} (\texttt{std430}) y caché de validación del SSBO.} Cada triángulo transformado al espacio de mundo se empaqueta en una estructura contigua de 96 bytes compuesta por seis vectores de cuatro componentes en coma flotante de 32 bits, cuya disposición exacta se muestra en la Tabla~\ref{tab:gputriangle_layout}. El motor \texttt{SdfGenerator} mantiene una caché de estado sobre el \textit{buffer} \texttt{m\_triangleSsbo} (número de triángulos, extremos del AABB y matriz de transformación), evitando reconstruir y retransmitir los datos por el bus PCIe cuando se modifican únicamente parámetros del algoritmo como la resolución del volumen o la variante de JFA.
 \end{enumerate}
 
@@ -131,9 +131,9 @@ Se utiliza un cargador de glTF 2.0 y GLB basado en \texttt{nlohmann/json}. Los g
     \texttt{v0} & \texttt{vec4} / \texttt{glm::vec4} & 0 -- 15 & \texttt{xyz}: posición en mundo del vértice 0; \texttt{w}: reservado ($0{,}0$). \\ \hline
     \texttt{v1} & \texttt{vec4} / \texttt{glm::vec4} & 16 -- 31 & \texttt{xyz}: posición en mundo del vértice 1; \texttt{w}: reservado ($0{,}0$). \\ \hline
     \texttt{v2} & \texttt{vec4} / \texttt{glm::vec4} & 32 -- 47 & \texttt{xyz}: posición en mundo del vértice 2; \texttt{w}: reservado ($0{,}0$). \\ \hline
-    \texttt{n0} & \texttt{vec4} / \texttt{glm::vec4} & 48 -- 63 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 0; \texttt{w}: indicador \texttt{doubleSided} ($1{,}0$ si es lámina abierta, $0{,}0$ si es cerrada). \\ \hline
-    \texttt{n1} & \texttt{vec4} / \texttt{glm::vec4} & 64 -- 79 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 1; \texttt{w}: indicador \texttt{doubleSided}. \\ \hline
-    \texttt{n2} & \texttt{vec4} / \texttt{glm::vec4} & 80 -- 95 & \texttt{xyz}: pseudonormal ponderada por ángulo del vértice 2; \texttt{w}: indicador \texttt{doubleSided}. \\ \hline
+    \texttt{n0} & \texttt{vec4} / \texttt{glm::vec4} & 48 -- 63 & \texttt{xyz} indica la pseudonormal del vértice 0 ponderada por ángulo. En \texttt{w} se guarda la marca de material ($1$ si se excluye del barrido axial y $0$ en caso contrario). \\ \hline
+    \texttt{n1} & \texttt{vec4} / \texttt{glm::vec4} & 64 -- 79 & Pseudonormal del vértice 1 y la misma marca de material. \\ \hline
+    \texttt{n2} & \texttt{vec4} / \texttt{glm::vec4} & 80 -- 95 & Pseudonormal del vértice 2 y la misma marca de material. \\ \hline
   \end{tabularx}
 \end{table}
 
@@ -226,7 +226,7 @@ Varios triángulos o píxeles pueden aportar muestras al mismo vóxel. Para que 
     \end{aligned}
   \end{equation}
   Se selecciona el candidato con el menor valor empaquetado mediante una operación de mínimo atómico.
-  \item \textbf{Captura ortográfica en seis vistas (\texttt{JfaGBufferSplat}).} Se rasteriza la malla con prueba de profundidad y sin descartar las caras traseras. Las seis vistas ($\pm X$, $\pm Y$ y $\pm Z$) ocupan un atlas de $3\times 2$ con $256\times 256$ píxeles por vista. Se registra la posición de cada muestra y su normal mediante codificación octaédrica cuantizada a 16 bits. Se proyecta cada muestra en el volumen y se aplica el mínimo atómico. Los bits bajos identifican el píxel de origen.
+  \item \textbf{Captura ortográfica en seis vistas (\texttt{JfaGBufferSplat}).} Se rasteriza la malla con prueba de profundidad y sin descartar las caras traseras. Las seis vistas ($\pm X$, $\pm Y$ y $\pm Z$) ocupan un atlas de $3\times 2$ con $256\times 256$ píxeles por vista. Se registra la posición de cada muestra y se codifica su normal mediante dos coordenadas octaédricas de $11$ bits cada una. Se proyecta cada muestra en el volumen y se aplica el mínimo atómico. Los bits bajos identifican el píxel de origen.
   \item \textbf{Captura desde el G-Buffer de cámara (\texttt{JfaCameraGBuffer}).} Se aplica la misma selección atómica a las muestras visibles desde la cámara actual. Para un objeto dinámico se seleccionan sus píxeles mediante el identificador de material.
 \end{enumerate}
 
@@ -251,14 +251,14 @@ En las pruebas iniciales se observó que la normal de la semilla más cercana po
 Se ha implementado una estimación del signo en seis direcciones ($\pm X$, $\pm Y$ y $\pm Z$) a partir del recuento de cruces orientados. Se toman como antecedentes la voxelización sólida paralela en GPU \cite{schwarz2010} y los mapas de rayos ortogonales \cite{krayer2019}. El coste de la primera fase depende de la superficie proyectada de los triángulos. El de la segunda depende del número de vóxeles.
 
 \begin{enumerate}
-  \item \textbf{Rasterización de cruces orientados.} Para cada eje $w$ se proyectan los triángulos sobre el plano ortogonal. Se excluyen las superficies marcadas como de doble cara. Cada columna de vóxeles representa un rayo de muestreo con un pequeño desplazamiento para evitar cruces ambiguos en vértices o aristas compartidas. Si el rayo cruza el triángulo en la coordenada $w_{\text{hit}}$, se añade a la celda $\lceil w_{\text{hit}} \rceil$ un $+1$ si entra o un $-1$ si sale, según la orientación de la cara. La suma es atómica porque varios triángulos pueden afectar a la misma celda.
+  \item \textbf{Rasterización de cruces orientados.} Para cada eje $w$ se proyectan los triángulos sobre el plano ortogonal. Se excluyen los triángulos marcados por sus materiales de doble cara o con modo alfa \texttt{MASK} o \texttt{BLEND}. Cada columna de vóxeles representa un rayo de muestreo con un pequeño desplazamiento para evitar cruces ambiguos en vértices o aristas compartidas. Si el rayo cruza el triángulo en la coordenada $w_{\text{hit}}$, se añade a la celda $\lceil w_{\text{hit}} \rceil$ un $+1$ si entra o un $-1$ si sale, según la orientación de la cara. La suma es atómica porque varios triángulos pueden afectar a la misma celda.
   \item \textbf{Suma acumulada y votos.} Un hilo recorre cada columna y calcula para el vóxel $k$ la suma $C_{+w}(k)=\sum_{m=0}^{k}\Delta_{\text{wind}}(m)$. La suma en sentido contrario se obtiene como $C_{-w}(k)=C_{+w}(k)-C_{+w}(V-1)$. Cada dirección con suma positiva aporta un voto de interior. Se obtienen hasta dos votos por eje y seis en total.
 \end{enumerate}
 
 En la pasada final (\texttt{jfa\_finalize.comp}), el shader unifica los distintos casos topológicos para calcular el valor escalar definitivo de cada vóxel:
 
 \begin{itemize}
-  \item \textbf{Voxelización de capa superficial con signo.} Se clasifica como interior un vóxel que recibe al menos cinco votos. Con tres o cuatro votos, se clasifica como interior si la normal local orienta el punto hacia el interior o si la distancia a la semilla es inferior a $0{,}75\,\Delta x_{\text{vóxel}}$. La regla reduce los falsos interiores observados en una moldura abierta de Sponza. En muestras de doble cara se aplica $f(\mathbf{p})=d-0{,}55\,\Delta x_{\text{vóxel}}$ para representar la lámina con un espesor mínimo.
+  \item \textbf{Voxelización de capa superficial con signo.} Se clasifica como interior un vóxel que recibe al menos cinco votos. Con tres o cuatro votos, se clasifica como interior si la normal local orienta el punto hacia el interior o si la distancia a la semilla es inferior a $0{,}75\,\Delta x_{\text{vóxel}}$. En muestras marcadas por su material se aplica $f(\mathbf{p})=d-0{,}55\,\Delta x_{\text{vóxel}}$ para representar la lámina con un espesor mínimo.
   \item \textbf{Láminas finas con signo para capturas parciales de cámara.} Cuando se captura un objeto dinámico desde una única vista de cámara (\texttt{u\_shellHalfThickness} $> 0$), solo se observa su cara frontal. En lugar de generar un volumen sin signo que engrosaría el objeto hacia la cámara y desplazaría sus sombras, \texttt{jfa\_finalize.comp} construye analíticamente detrás de cada semilla capturada $(\mathbf{q}^*, \mathbf{n}^*)$ un disco tangente o lámina con signo de radio $r_p = 1{,}2\,\Delta x_{\text{vóxel}}$ y semiespesor $h_{\text{slab}}$ desplazado hacia el interior ($-\mathbf{n}^*$):
   \begin{equation}
     s = (\mathbf{p} - \mathbf{q}^*) \cdot \mathbf{n}^*, \quad t_{\perp} = \|(\mathbf{p} - \mathbf{q}^*) - s\,\mathbf{n}^*\|, \quad \mathbf{q}_2 = \left(t_{\perp} - r_p,\; |s + h_{\text{slab}}| - h_{\text{slab}}\right)
@@ -266,8 +266,8 @@ En la pasada final (\texttt{jfa\_finalize.comp}), el shader unifica los distinto
   \begin{equation}
     f_{\text{slab}}(\mathbf{p}) = \|\max(\mathbf{q}_2, \mathbf{0})\| + \min(\max(q_{2,x}, q_{2,y}), 0)
   \end{equation}
-  Esta formulación mantiene la isosuperficie frontal exactamente en $s = 0$ sobre los puntos observados y acota una región interior negativa de espesor $2\,h_{\text{slab}}$ detrás de la superficie visible.
-  \item \textbf{Signo a partir de la normal local.} En la captura ortográfica con signo se usa la orientación de la normal de la semilla. Para una muestra marcada como de doble cara, se conserva la distancia no negativa.
+  En el modelo continuo de cada lámina, la isosuperficie frontal se sitúa en $s = 0$ sobre los puntos observados. Se acota una región interior negativa de espesor $2\,h_{\text{slab}}$ detrás de la superficie visible.
+  \item \textbf{Signo a partir de la normal local.} En la captura ortográfica con signo se usa la orientación de la normal de la semilla. Para una muestra marcada como lámina, se conserva la distancia no negativa.
   \item \textbf{Modo de distancia sin signo.} Se almacena $f(\mathbf{p}) = \|\mathbf{p} - \mathbf{q}^*\|$. Este modo se utiliza en el volumen estático de Sponza.
 \end{itemize}
 
@@ -279,14 +279,14 @@ Al incorporar los volúmenes de malla, se trasladaron las consultas de sombra de
 
 \begin{enumerate}
   \item \textbf{Detección del cruce y refinamiento por bisección.} La interpolación y el avance discreto pueden llevar el rayo de una distancia positiva a otra negativa entre dos muestras consecutivas. Si se produce un cambio de signo, se considera que un rayo de sombra u oclusión ha encontrado un obstáculo. Para los rayos primarios y de reflexión, se refina por bisección el intervalo que contiene el cruce hasta localizarlo con precisión subvóxel.
-  \item \textbf{Avance y compensación en campos sin signo.} Cuando se utiliza un campo aproximado, se aplica un factor de $0{,}85$ a la magnitud del paso para reducir el riesgo de atravesar una superficie. En un campo sin signo, la interpolación trilineal puede dar valores positivos incluso sobre la superficie original. En el visor se resta $0{,}55\,\Delta x_{\text{vóxel}}$ de la distancia para representar esa superficie como una lámina delgada.
+  \item \textbf{Avance dentro del volumen.} En el visor se multiplica el avance por $0{,}85$ dentro del volumen para las distancias aproximadas o sin signo. Para la referencia con signo se emplea un factor de $1$. En el ensayo comparativo de iluminación se fija el factor en $0{,}85$ también para la referencia con signo, de modo que se mantiene la misma regla de avance al cambiar de generador. En campos sin signo se resta además $0{,}55\,\Delta x_{\text{vóxel}}$ de la distancia para representar una lámina delgada.
   \item \textbf{Iluminación directa y rebotes especulares.} Los rayos de sombra se limitan a la distancia hasta la luz. Se omiten si la BRDF no aporta energía a la muestra. Para cada muestra de luz, se evalúa el término de Fresnel con el ángulo entre la dirección de vista y el \textit{half-vector}, que biseca las direcciones hacia la cámara y hacia la luz \cite{pharr2023}. En superficies rugosas se modera la probabilidad de rebote especular para reducir los contornos oscuros observados a ángulos rasantes.
   \item \textbf{Comparación de geometrías.} El selector \textit{Scene geometry} permite cambiar entre el campo generado y las mallas texturizadas con la misma cámara e iluminación. Con las mallas originales se rasterizan la visibilidad primaria y los materiales PBR. Las consultas de sombra, oclusión e iluminación indirecta se realizan sobre los campos de distancia.
 \end{enumerate}
 
 \subsubsection{Volúmenes SDF locales para objetos dinámicos y persistencia fuera de cámara}
 
-En Crytek Sponza se utiliza un volumen estático de $30\ \text{m}$ de lado para la arquitectura y un volumen local para el objeto móvil. En la configuración por defecto, el volumen local tiene $48^3$ vóxeles y un lado de $3{,}0\ \text{m}$. El volumen se desplaza con el objeto. Así se concentra la resolución en la región que cambia y se reutiliza el volumen de la escena.
+En Crytek Sponza se utiliza un volumen estático de $30\ \text{m}$ de lado para la arquitectura y un volumen local para el objeto móvil. En la configuración por defecto, el volumen local tiene $48^3$ vóxeles y un lado de $3{,}0\ \text{m}$. La captura de cámara genera una textura \texttt{GL\_R16F}. Para la referencia exacta de la malla móvil se conserva \texttt{GL\_R32F}. El volumen se desplaza con el objeto. Así se concentra la resolución en la región que cambia y se reutiliza el volumen de la escena.
 
 Se han diseñado dos modos experimentales de objeto dinámico seleccionables en tiempo real:
 
@@ -296,6 +296,10 @@ Se han diseñado dos modos experimentales de objeto dinámico seleccionables en 
     \mathbf{p}_{\text{local}} = \mathbf{R}_{\text{dyn}}(t)^{\mathsf{T}} \left( \mathbf{p}_{\text{mundo}} - \mathbf{c}_{\text{dyn}}(t) \right)
   \end{equation}
   Mientras el volumen queda dentro del campo de visión, se extraen del G-Buffer los píxeles del objeto móvil. Se transforman sus posiciones y normales al sistema local y se incorporan a las semillas acumuladas. Se genera el campo mediante JFA 3D con un semiespesor de lámina de $0{,}9\,\Delta x_{\text{vóxel}}$. Cuando el objeto sale del encuadre, se conserva el volumen reconstruido para que pueda seguir proyectando sombras. El visor permite compararlo con un volumen de referencia precalculado sobre toda la malla. Para filtrar la imagen, se reproyecta la geometría móvil con la transformación del objeto entre fotogramas y se conserva el historial de las superficies estáticas.
+
+  En la versión evaluada en la Tabla~\ref{tab:res_dinamico} se aplican dos ajustes a la malla rígida. Se sustituye una semilla si la nueva muestra reduce la distancia al centro del vóxel en más de $\Delta x_{\text{vóxel}}/256$. Si se conserva el conjunto de semillas y sigue vigente el volumen anterior, se omiten la propagación y la pasada final.
+
+  En zonas finas, como las orejas de Suzanne, la selección de la cara más próxima puede dar distancias positivas a ambos lados de la superficie. Para reducir los huecos, cuando la distancia de la lámina es positiva y la semilla se encuentra a menos de un vóxel del centro, se consultan las semillas propagadas en la vecindad de $3\times3\times3$. Si el producto escalar de las normales es negativo, se toma el mínimo entre la distancia calculada y la de una lámina vecina de radio y espesor de un vóxel. Esta aproximación puede ensanchar ligeramente la silueta.
   \item \textbf{Oclusor deformable (\texttt{StretchingBox}).} Se utiliza un ortoedro procedimental cuyas dimensiones cambian en los ejes locales $X$ e $Y$. Su espesor en $Z$ se puede ajustar de $0{,}1$ a $100\ \text{mm}$. Las semillas se capturan de nuevo en cada fotograma porque las observaciones anteriores corresponden a otra forma. Con este modo se estudian las fugas de luz cuando el espesor de la geometría es inferior al tamaño de un vóxel.
 \end{enumerate}
 
@@ -321,7 +325,7 @@ Con un volumen por objeto, el uso de memoria y el número de consultas de trazad
 
 \subsubsection{Diseño de las escenas de validación, inspector de cortes 2D e instrumentación en GPU}
 
-Las seis escenas de la Tabla~\ref{tab:escenas_diseno} constituyen un banco de pruebas. Se pueden seleccionar de forma independiente para examinar efectos concretos, desde la transferencia de color en un recinto sencillo hasta las sombras de objetos móviles en el atrio de Sponza. La Figura~\ref{fig:escena3_suzanne} muestra cómo se combina el volumen de Suzanne con el pedestal y dos esferas emisivas.
+Las seis escenas de la Tabla~\ref{tab:escenas_diseno} constituyen un banco de pruebas. En el visor se abre Sponza al inicio. Las teclas del 1 al 6 seleccionan, por orden, las escenas 6, 4, 3, 1, 5 y 2 de la tabla. En las mediciones y en las pruebas automatizadas se conserva la numeración de la tabla. Se pueden seleccionar de forma independiente para examinar efectos concretos, desde la transferencia de color en un recinto sencillo hasta las sombras de objetos móviles en el atrio de Sponza. La Figura~\ref{fig:escena3_suzanne} muestra cómo se combina el volumen de Suzanne con el pedestal y dos esferas emisivas.
 
 \begin{table}[htbp]
   \centering
@@ -407,8 +411,8 @@ Se realizaron pruebas de regresión en GPU y mediciones exploratorias en el viso
   \end{tabularx}
 \end{table}
 
-Los resultados se interpretan a partir de las hipótesis de la sección~\ref{sec:hipotesis}. Para \textbf{H1}, la generación a $128^3$ en Suzanne requirió $8{,}75\ \text{ms}$ con voxelización superficial y $8{,}13\ \text{ms}$ con captura ortográfica, en ambos casos con $\text{JFA}+1$. Para contrastar la escalabilidad se deberá comparar el tiempo de generación con el del método de referencia en varias escenas y resoluciones.
+En la PEC~3 se midieron en Suzanne a $128^3$ tiempos de generación de $8{,}75\ \text{ms}$ con voxelización superficial y $8{,}13\ \text{ms}$ con captura ortográfica, en ambos casos con $\text{JFA}+1$. En la sección~\ref{sec:res_escalabilidad} se amplía esta prueba preliminar para contrastar \textbf{H1} con varias mallas y resoluciones.
 
-Para \textbf{H2}, la voxelización superficial y la captura ortográfica obtuvieron errores medios inferiores al tamaño de un vóxel en Suzanne a $128^3$. La Figura~\ref{fig:inspector_cortes_2d} muestra la diferencia de cobertura entre ambas modalidades. Queda por medir de forma sistemática el RMSE y el coste de memoria temporal. La reducción al pasar a 16 bits corresponde a la textura de salida.
+En ambas modalidades se obtuvieron errores medios inferiores al tamaño de un vóxel en Suzanne a $128^3$. La Figura~\ref{fig:inspector_cortes_2d} muestra diferencias de cobertura. Para contrastar \textbf{H2} se consideran también el RMSE y la memoria temporal en el capítulo~\ref{sec:resultados}.
 
-Para \textbf{H3}, las pruebas del atrio muestran que los campos se pueden utilizar para el trazado interactivo en la configuración evaluada. La reproyección temporal reduce la fluctuación observada con un objeto móvil. La comparación controlada de la iluminación indirecta entre los métodos queda pendiente.
+Para \textbf{H3} se distingue entre la viabilidad del trazado interactivo en el atrio y las diferencias entre imágenes con muestras emparejadas. En la sección~\ref{sec:res_iluminacion} se presentan ambas pruebas por separado.

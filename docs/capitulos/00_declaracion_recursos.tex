@@ -20,7 +20,11 @@ La aplicación se ha desarrollado en C++20 con OpenGL 4.6. Se han utilizado las 
 
 \subsection*{Modelos y escenas tridimensionales}
 
-La escena de prueba \textbf{Cornell Box} se ha construido con primitivas analíticas siguiendo el diseño de la Universidad de Cornell. Se ha utilizado la malla \textbf{Suzanne}, exportada desde Blender, para comprobar la distancia, el signo y el seguimiento de un objeto móvil. Para las pruebas de mayor complejidad se ha utilizado \textbf{Crytek Sponza}, a partir del modelo original de Marko Dabrovic y de la versión de Crytek, con una conversión PBR exportada mediante Granite. En la Tabla~\ref{tab:inventario_assets} se detallan los formatos y el uso de estos recursos.
+La escena de prueba \textbf{Cornell Box} se ha construido con primitivas analíticas siguiendo el diseño de la Universidad de Cornell. Para comprobar la distancia, el signo y el seguimiento de un objeto móvil, se ha utilizado \textbf{Suzanne}, la primitiva de Blender creada por Willem-Paul van Overbruggen y exportada a glTF.
+
+Para las pruebas de mayor complejidad se ha empleado \textbf{Crytek Sponza}. Se ha utilizado la adaptación de Frank Meinl para Crytek del modelo original de Marko Dabrović, con las texturas PBR de Alexandre Pestana. Se ha identificado la distribución en glTF de Hans-Kristian Arntzen mediante la coincidencia de los nombres y las sumas de comprobación CRC-32 de los 69 archivos.
+
+En la Tabla~\ref{tab:inventario_assets} se detallan los formatos y usos. En \path{THIRD_PARTY_ASSETS.md} se recogen las fuentes y las condiciones identificadas. No se ha podido verificar una autorización expresa para redistribuir la malla original de Suzanne ni el paquete de Sponza con sus texturas. Los recursos de terceros quedan excluidos de la licencia de la obra y de cualquier licencia del software propio.
 
 \subsection*{Prototipo previo del autor}
 
@@ -28,4 +32,4 @@ Se ha reutilizado un prototipo propio de \textit{path tracing} interactivo sobre
 
 \subsection*{Uso de herramientas de inteligencia artificial}
 
-Se han utilizado Antigravity (Gemini y Claude), ChatGPT y Codex para revisar la memoria, comparar diseños y asistir en la programación y depuración en C++ y GLSL. En \path{docs/internal/declaracion_recursos_ia.md} se recogen los usos y las instrucciones. La revisión y la validación son responsabilidad del autor.
+Se utilizaron Antigravity (Gemini y Claude), ChatGPT y Codex para elaborar y revisar partes de la memoria, generar y depurar código y preparar pruebas, figuras y análisis. En la Tabla~\ref{tab:uso_ia} del anexo~\ref{sec:uso_ia} se relacionan los elementos afectados, las herramientas, las instrucciones y las comprobaciones. En \path{docs/internal/declaracion_recursos_ia.md} se conserva el registro detallado. La responsabilidad sobre el contenido y su validación corresponde al autor.

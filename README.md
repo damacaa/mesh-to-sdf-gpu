@@ -56,13 +56,15 @@ An interactive OpenGL 4.6 path tracer viewer validates the generated 3D distance
 
 ## Run Instructions
 
-Run the interactive viewer from the root directory of the repository:
+Start the viewer with the path to its executable.
 
 ```bash
 ./build/tfm_pathtracer
 ```
 
-> **Important**: Run the executable from the repository root directory (or keep the `shaders/` and `assets/` directories next to the binary in release packages) so that the application finds the GLSL shaders and STBN textures.
+The development build uses the resource directories in the source tree. With `-DDEPLOY_STANDALONE=ON`, CMake copies `shaders/` and `assets/` next to the executable. Keep these directories beside the executable when you move the package. You can start the viewer from any working directory.
+
+The mesh selector accepts paths relative to `assets/`, with or without the `assets/` prefix. Use an absolute path for a mesh outside the package.
 
 ### Controls
 
@@ -70,25 +72,63 @@ Run the interactive viewer from the root directory of the repository:
 - **Mouse Wheel**: Adjust camera field of view (FOV).
 - **W / A / S / D**: Move the camera horizontally.
 - **Space / Left Ctrl (or E / Q)**: Move the camera up or down.
-- **1 - 6**: Switch between the six predefined validation scenes (Cornell Box, Primitives Showcase, Hybrid Mesh + SDF, 3D Texture Only, 3D Texture Room, and Sponza Atrium).
-- **F3**: Show or hide the Dear ImGui control panel.
-- **Dear ImGui Panel**: Select the 3D SDF generator method (`ExactBaseline`, `JfaVoxelShell`, `JfaGBufferSplat`, `JfaCameraGBuffer`), JFA variant (`Standard`, `JFA+1`, `1+JFA`), volume format (`GL_R32F`, `GL_R16F`), and resolution ($32^3$ to $256^3$). Run reference error comparisons, inspect 2D orthogonal slices, toggle between generated SDF surfaces and original textured meshes, and adjust SVGF denoiser settings.
+- **F3** hides or shows the panel.
+- **1–6** select scenes in the order below. The viewer opens in Sponza Atrium.
+
+| Key | Scene | Purpose | Thesis and benchmark ID |
+| --- | --- | --- | --- |
+| 1 | Sponza Atrium | Dynamic capture and shadows | S6 |
+| 2 | 3D Texture Only | Isolated Suzanne volume | S4 |
+| 3 | Hybrid Mesh + SDF | Mesh and analytic geometry | S3 |
+| 4 | Cornell Box | Lighting in an enclosure | S1 |
+| 5 | 3D Texture Room | Six-view capture validation | S5 |
+| 6 | Primitives Showcase | Analytic geometry validation | S2 |
+
+The scene menu groups the first four scenes under **Demonstrations** and the last two under **Validation**.
+The benchmarks and `--test` keep the original scene IDs. For example, `scene6.ppm` still shows Sponza.
+
+The **Mesh-to-SDF Viewer** panel keeps the scene menu, camera reset, and screenshot controls above four tabs.
+
+- **Scene** switches between generated surfaces and textured meshes. In Sponza, it also controls the dynamic object and its local volume.
+- **SDF Generation** selects the method, JFA variant, format, and resolution. Hover over a method for details. Compare the result with the exact reference when available.
+- **Inspector** shows volume bounds, orthogonal slices, isolines, and the error heatmap.
+- **Rendering** controls ray bounces, SVGF, STBN, render scale, and the frame rate limit.
+
+Open **Advanced settings** in Scene for the camera, materials, and lights.
+In SDF Generation, this section contains mesh paths, volume placement, and continuous updates.
+In Rendering, it contains filter parameters, upscaling, FXAA, and GPU timings.
+
+### Interactive SDF limits
+
+Live camera capture starts continuous updates. Selecting another method stops those updates. Exact generation runs once per request.
+
+The viewer limits each exact dispatch to 10 billion triangle tests. It multiplies the triangle count by the number of voxels. This limit allows Suzanne at 128³ and Sponza at 32³. It applies to generation, reference comparisons, and the error heatmap. If a mesh or grid change exceeds the limit during exact generation, the viewer selects `JfaVoxelShell`. Choose a smaller grid to restore the exact controls.
+
+### Moving mesh in Sponza
+
+The viewer stores one sample per voxel in the local coordinates of the rigid mesh. Each visible frame can add samples. An existing sample changes only if the new sample is closer to the voxel center by more than 1/256 voxel. If all samples stay the same, the GPU skips JFA and the final distance pass. The seed checks still take time.
+
+At thin surfaces, the nearest sample can give a positive distance on both sides. The viewer checks nearby samples with opposing normals within one voxel of the surface. This can slightly widen the silhouette. The deforming box still needs a new field each frame.
 
 ### Automated Tests
 
-Run the automated headless validation mode to verify that all scenes render without `NaN` or `Inf` artifacts:
+Run the viewer test from a writable directory with OpenGL 4.6 support.
 
 ```bash
 ./build/tfm_pathtracer --test
 ```
 
-To build and run the full GPU regression test suite and lighting benchmarks:
+The test renders 20 frames per scene with a fixed clock. It checks raw and filtered RGB values for `NaN` and infinity on the last frame of each scene. It writes `scene1.ppm` through `scene6.ppm` in the working directory. Missing resources, shader failures, invalid lighting, and output errors cause a nonzero exit code.
+
+Build and run the GPU tests and lighting benchmarks with these commands.
 
 ```bash
 cmake -B build -DTFM_BUILD_RENDER_TESTS=ON -DTFM_BUILD_BENCHMARKS=ON
 cmake --build build -j
 ctest --test-dir build --output-on-failure
 ```
+
+With Python 3 and `-DDEPLOY_STANDALONE=ON`, CTest also runs `standalone_viewer`. It checks both launch directories and simulates failures in a temporary copy of the package.
 
 ## Academic Thesis Compilation
 
@@ -100,4 +140,6 @@ bash docs/scripts/compile_latex.sh docs/memoria.tex
 
 ## License
 
-The academic documentation and work are licensed under a [Creative Commons Attribution-NonCommercial-NoDerivs 3.0 Spain License (CC BY-NC-ND 3.0 ES)](https://creativecommons.org/licenses/by-nc-nd/3.0/es/).
+The author licenses the academic documentation and original work under a [Creative Commons Attribution-NonCommercial-NoDerivs 3.0 Spain License (CC BY-NC-ND 3.0 ES)](https://creativecommons.org/licenses/by-nc-nd/3.0/es/).
+
+This notice and any license for the project's own software exclude third-party assets and libraries. Each resource retains its own terms. See [Third-party assets](THIRD_PARTY_ASSETS.md) for credits, sources, and unresolved redistribution rights.

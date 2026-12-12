@@ -141,11 +141,11 @@ Para la evaluación comparativa de los métodos de generación de SDF a partir d
 \subsubsection{Modelos y escenas poligonales de prueba}
 
 \begin{enumerate}
-  \item \textbf{Modelos geométricos de control y malla canónica Suzanne.} Mallas sintéticas cerradas (esfera y cubo) cuyas dimensiones coinciden con funciones SDF analíticas conocidas en forma cerrada:
+  \item \textbf{Controles geométricos y malla Suzanne.} Se comparan el cubo y las icoesferas, ambos cerrados, con las funciones analíticas del cubo y de la esfera ideales.
   \begin{equation}
     f_{\text{esfera}}(p) = \|p\| - r, \quad f_{\text{cubo}}(p) = \|\max(|p| - b, 0)\| + \min(\max(|p| - b), 0)
   \end{equation}
-  junto con el modelo poligonal \textbf{Suzanne} (\texttt{demo.gltf}), empleado para validar la fidelidad subvóxel, la determinación topológica del signo y la captura dinámica desde cámara.
+  En \textbf{Suzanne} (\texttt{demo.gltf}) se evalúan la distancia, la captura dinámica y la coincidencia del signo con el método de referencia. Para comprobar si la malla está cerrada se agrupan los vértices de posición idéntica y se cuentan las caras incidentes en cada arista sin distinguir su orientación. Una sola cara incidente identifica una arista de borde.
   \item \textbf{Cornell Box.} Escena de recinto cerrado con ángulos diedros rectos, paredes difusas cromáticas y malla central en textura 3D SDF, utilizada para evaluar el comportamiento de los generadores ante iluminación indirecta (\textit{color bleeding}) y oclusiones controladas.
   \item \textbf{Crytek Sponza (\texttt{sponza.glb}).} Escena arquitectónica con más de $262.000$ triángulos, arcos, columnas, cortinas y detalles geométricos complejos, destinada a evaluar la escalabilidad temporal, el consumo de memoria, el tratamiento de superficies abiertas y la interacción con volúmenes SDF dinámicos.
 \end{enumerate}
@@ -157,7 +157,7 @@ Para comparar los generadores se fija la GPU, el dominio espacial y la resoluci�
 \begin{enumerate}
   \item \textbf{Tiempo de generación en GPU (ms).} Se aísla el tiempo de ejecución de los \textit{compute shaders} de generación (desglosado en inicialización de semillas, propagación JFA y finalización) respecto a la CPU y al renderizado del visor mediante consultas de tiempo (\textit{timer queries}) de OpenGL (\texttt{GL\_TIME\_ELAPSED} y \texttt{GL\_TIMESTAMP}).
   \item \textbf{Memoria de vídeo (MiB).} Se estima por separado la memoria de la textura de salida y la de los recursos utilizados durante la generación, como los SSBO de geometría, las texturas atómicas y los pares de texturas de propagación.
-  \item \textbf{Error y signo.} Se comparan los valores de $f_{\text{JFA}}$ y $f_{\text{ref}}$ en la misma cuadrícula. La coincidencia de signo es el porcentaje de pares en los que ambos valores son negativos o ambos son no negativos. Las expresiones siguientes corresponden a un volumen cúbico con valores finitos. Si aparecen pares no finitos, se excluyen del cálculo y se normaliza por el número de pares válidos.
+  \item \textbf{Error y signo.} Se comparan $f_{\text{JFA}}$ y $f_{\text{ref}}$ en la misma cuadrícula. La coincidencia de signo es el porcentaje de pares de valores que son ambos negativos o ambos no negativos. En mallas abiertas se mide el acuerdo con la clasificación por ángulos sólidos, que depende del umbral elegido. Esta comparación no permite establecer un interior único. En modo sin signo se omite el indicador. Para las expresiones siguientes se supone un volumen cúbico con valores finitos. Si aparecen pares no finitos, se excluyen y se normaliza por el número de pares válidos.
   \begin{itemize}
     \item \textbf{Error Absoluto Medio (MAE, \textit{Mean Absolute Error}):}
     \begin{equation}

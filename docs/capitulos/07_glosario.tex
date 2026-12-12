@@ -23,7 +23,7 @@
   \item[\textit{Sphere tracing}] Variante de \textit{ray marching} que utiliza una distancia segura a la superficie para determinar el tamaño de cada paso.
   \item[SPP] Número de muestras por píxel (\textit{Samples Per Pixel}).
   \item[SSBO] Objeto de almacenamiento para shaders (\textit{Shader Storage Buffer Object}). Los shaders pueden acceder a sus datos para leerlos o modificarlos.
-  \item[SSIM] Índice de similitud estructural (\textit{Structural Similarity Index Measure}). Mide la concordancia perceptual de luminancia, contraste y estructura en el intervalo $[-1, 1]$ (donde $1$ indica identidad).
+  \item[SSIM] Índice de similitud estructural (\textit{Structural Similarity Index Measure}). Compara luminancia, contraste y estructura. En este trabajo se calcula sobre bloques de luminancia y se utiliza como indicador de similitud entre imágenes.
   \item[STBN] Ruido azul espaciotemporal (\textit{Spatiotemporal Blue Noise}). En el visor se utiliza para distribuir las muestras de Monte Carlo en el espacio y entre fotogramas.
   \item[SVGF] Filtrado espaciotemporal guiado por varianza (\textit{Spatiotemporal Variance-Guided Filtering}). Combina la acumulación temporal con el filtrado espacial de la iluminación.
   \item[Voxelización] Conversión de geometría a una representación formada por celdas de volumen o vóxeles.

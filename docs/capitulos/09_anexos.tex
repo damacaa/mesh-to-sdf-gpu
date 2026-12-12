@@ -17,7 +17,8 @@ ctest --test-dir build/release --output-on-failure
 La batería completa de generación de SDF, el análisis de gráficos/tablas y el banco auxiliar de muestreo de iluminación se ejecutan mediante las instrucciones siguientes:
 
 \begin{quote}\small\ttfamily
-./build/release/tfm\_sdf\_benchmark --output build/benchmarks/pec4\_full \textbackslash\\
+./build/release/tfm\_sdf\_benchmark \textbackslash\\
+\hspace*{4mm}--output build/benchmarks/pec4\_full \textbackslash\\
 \hspace*{4mm}--runs 5 --max-single-exact-ms 2500 --max-chunked-ref-s 50 \textbackslash\\
 \hspace*{4mm}--lighting-frames 256\\
 python3 tools/analyze\_sdf\_benchmark.py build/benchmarks/pec4\_full\\
@@ -27,9 +28,25 @@ python3 tools/analyze\_sdf\_benchmark.py build/benchmarks/pec4\_full\\
 python3 tools/compare\_lighting.py build/benchmarks/pec4\_blue\_vs\_white
 \end{quote}
 
-El ejecutable \texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark} genera el manifiesto \texttt{manifest.json} (GPU, versión de OpenGL, tipo de compilación, verificación de la referencia particionada con diferencia máxima de $0{,}0\ \text{m}$ y marcas de tiempo UTC), tablas en formato JSON y CSV por bloque experimental (\texttt{analytic}, \texttt{matrix}, \texttt{scaling}, \texttt{camera}, \texttt{dynamic}, \texttt{viewer} y \texttt{lighting}), cortes binarios de coma flotante (\path{slices/}), capturas PNG e imágenes de error amplificado (\path{images/}). El guion \path{tools/analyze_sdf_benchmark.py} genera el resumen \texttt{report\_\allowbreak summary.md} y las once figuras a $300\ \text{DPI}$ integradas en \path{docs/assets/pec4_*.png}.
+El ejecutable \texttt{tfm\_\allowbreak sdf\_\allowbreak benchmark} genera el manifiesto \texttt{manifest.json} (GPU, versión de OpenGL, tipo de compilación, verificación de la referencia particionada con diferencia máxima de $0{,}0\ \text{m}$ y marcas de tiempo UTC), tablas en formato JSON y CSV por bloque experimental (\texttt{analytic}, \texttt{matrix}, \texttt{scaling}, \texttt{camera}, \texttt{dynamic}, \texttt{viewer} y \texttt{lighting}), cortes binarios de coma flotante (\path{slices/}), capturas PNG e imágenes de error amplificado (\path{images/}). El guion \path{tools/analyze_sdf_benchmark.py} genera el resumen \texttt{report\_\allowbreak summary.md} y las figuras a $300\ \text{DPI}$. Al integrarlas en \path{docs/assets/} se sustituye el prefijo \texttt{fig\_} por \texttt{pec4\_}.
 
-Para compilar la memoria definitiva en PDF desde los archivos fuente LaTeX se utiliza:
+El 12/12/2026 se repitieron los bloques de actualización dinámica y rendimiento del visor con la salida local en \texttt{GL\_R16F} (Tablas~\ref{tab:res_dinamico} y~\ref{tab:res_viewer}).
+
+También se repitió la comparación de iluminación con el mismo factor de avance ($0{,}85$) para todos los métodos (Tabla~\ref{tab:res_lighting}). Para reproducir cada bloque se añade \texttt{--only dynamic}, \texttt{--only viewer} o \texttt{--only lighting} al comando de \texttt{tfm\_sdf\_benchmark} y se asigna un directorio diferente a cada ejecución. El campo \texttt{format} de \texttt{dynamic.csv} recoge el formato consultado a OpenGL. Se verifica el factor de avance en OpenGL y se registra en \texttt{sdf\_step\_scale} de \texttt{lighting.csv} y en \texttt{lighting\_sdf\_step\_scale} del manifiesto.
+
+El recuento de invocaciones de cómputo se ejecuta por separado desde la raíz del repositorio con la misma compilación.
+
+\begin{quote}\small\ttfamily
+./build/release/tfm\_render\_tests --capture-cycles
+\end{quote}
+
+En \path{tests/render_tests.cpp} se fija la cámara inicial de Sponza a $960\times540$, con mallas visibles, volumen local de $48^3$, un rebote, sin FXAA ni iteraciones del filtro espacial. Se consulta \texttt{GL\_COMPUTE\_SHADER\_INVOCATIONS} en cada fotograma. En $t=0$ se renderiza dos veces. En la primera captura se registraron $1\,628\,160$ invocaciones y, al repetirla, $743\,424$. En $t=0{,}1$~s se comprobó que la actualización recuperaba el primer recuento.
+
+A continuación se miden dos bloques de 754 fotogramas a intervalos de $1/60$~s, sin reiniciar las semillas. Se clasifica cada fotograma por coincidencia con el recuento inicial (reconstrucción) o con el de la captura repetida (reutilización). Si aparece otro valor, la prueba se interrumpe. La lectura síncrona de los contadores se excluye de las mediciones temporales de la Tabla~\ref{tab:res_dinamico}.
+
+Para obtener los recuentos de cobertura de la sección~\ref{sec:res_dinamico} se ejecuta \texttt{ctest --test-dir build/release -V -R render\_regressions}. En la prueba \texttt{testRigidCaptureTurns} se sigue el centro de Suzanne a $3$~m de distancia y se toman 53 muestras en torno a cada inversión del movimiento. En las comparaciones se excluye un borde de dos píxeles de la imagen.
+
+Para compilar la memoria definitiva desde las fuentes LaTeX se utiliza la siguiente orden.
 
 \begin{quote}\small\ttfamily
 bash docs/scripts/compile\_latex.sh docs/memoria.tex
@@ -38,7 +55,7 @@ bash docs/scripts/compile\_latex.sh docs/memoria.tex
 \subsection{Evaluación auxiliar del muestreo STBN frente a ruido blanco PCG}
 \label{sec:anexo_stbn}
 
-Como comprobación complementaria del entorno de validación visual (objetivo OE1, independiente de la comparación entre generadores SDF), se ejecutó el banco \texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark} descrito en \path{docs/internal/benchmark_iluminacion.md} sobre la escena~5 (\texttt{3D Texture Room}, $192\times 108$, $3$ rebotes, $64$ fotogramas de calentamiento, $256$ fotogramas medidos, $3$ semillas independientes $\{1, 17, 53\}$, referencia promediada de $2\,048$ fotogramas PCG con ruido estimado de $0{,}00224$ en RMSE RGB). La Tabla~\ref{tab:anexo_stbn} recoge las medias y desviaciones típicas en la etapa filtrada por SVGF.
+Como comprobación complementaria del entorno de validación visual (objetivo OE1, independiente de la comparación entre generadores SDF), se ejecutó el banco \texttt{tfm\_\allowbreak lighting\_\allowbreak benchmark} descrito en \path{docs/internal/benchmark_iluminacion.md} sobre la escena~5 (\texttt{3D Texture Room}, $192\times 108$, $3$ rebotes, $64$ fotogramas de calentamiento, $256$ fotogramas medidos, tres semillas $\{1,17,53\}$ que en STBN desplazan la fase de una misma textura, referencia promediada de $2\,048$ fotogramas PCG con ruido estimado de $0{,}00224$ en RMSE RGB). Los 256 fotogramas medidos abarcan cuatro ciclos de 64 capas de la misma textura STBN. La dispersión entre las tres fases describe la variación observada sin presuponer independencia estadística. La Tabla~\ref{tab:anexo_stbn} recoge las medias y desviaciones típicas en la etapa filtrada por SVGF.
 
 \begin{table}[htbp]
   \centering
@@ -56,9 +73,32 @@ Como comprobación complementaria del entorno de validación visual (objetivo OE
   \end{tabularx}
 \end{table}
 
-Con el factor temporal predeterminado del visor ($\alpha = 0{,}15$), STBN reduce la desviación estándar temporal en un \textbf{$23{,}9$\,\%} ($0{,}00697$ frente a $0{,}00916$), el parpadeo entre fotogramas en un \textbf{$7{,}0$\,\%} y el RMSE RGB en un \textbf{$6{,}3$\,\%} ($0{,}01207$ frente a $0{,}01288$), con un sobrecoste de tiempo en GPU despreciable ($0{,}215$ frente a $0{,}212\ \text{ms}$). Con $\alpha = 0{,}05$, la desviación estándar temporal se reduce en un \textbf{$39{,}1$\,\%} ($0{,}00340$ frente a $0{,}00559$) y el RMSE RGB en un \textbf{$4{,}1$\,\%}, a costa de un ligero aumento en el sesgo de la imagen media ($0{,}00855$ frente a $0{,}00786$). Estos tiempos corresponden al banco serializado a baja resolución y no representan tasas de fotogramas interactivas.
+Con el factor temporal predeterminado del visor ($\alpha = 0{,}15$), STBN reduce la desviación estándar temporal en un \textbf{$23{,}9$\,\%} ($0{,}00697$ frente a $0{,}00916$), el parpadeo entre fotogramas en un \textbf{$7{,}0$\,\%} y el RMSE RGB en un \textbf{$6{,}3$\,\%} ($0{,}01207$ frente a $0{,}01288$), con tiempos de GPU similares ($0{,}215$ frente a $0{,}212\ \text{ms}$). Con $\alpha = 0{,}05$, la desviación estándar temporal se reduce en un \textbf{$39{,}1$\,\%} ($0{,}00340$ frente a $0{,}00559$) y el RMSE RGB en un \textbf{$4{,}1$\,\%}, con un aumento del RMSE de la imagen media respecto a la referencia ($0{,}00855$ frente a $0{,}00786$). Estos tiempos corresponden al banco serializado a baja resolución y no representan tasas de fotogramas interactivas.
 
 \subsection{Comprobación de invariancia de escala y pruebas de regresión}
 \label{sec:anexo_invariancia}
 
-Antes de ejecutar las mediciones finales, se comprobó la integridad del visor y de los generadores mediante \texttt{ctest} (\texttt{lighting\_metrics} y \texttt{render\_regressions}, $2/2$ pruebas superadas en $18{,}33\ \text{s}$). Asimismo, la comprobación cruzada de Suzanne a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$) entre $W = 2{,}0\ \text{m}$ y $W = 4{,}0\ \text{m}$ arrojó exactamente el mismo error normalizado en vóxeles: $0{,}00801\,\Delta x$ ($0{,}1252$ frente a $0{,}2503\ \text{mm}$) en \texttt{JfaVoxelShell} y $0{,}05589\,\Delta x$ ($0{,}8733$ frente a $1{,}7467\ \text{mm}$) en \texttt{JfaGBufferSplat}.
+El 06/12/2026 se superaron las dos pruebas iniciales de CTest en $18{,}33\ \text{s}$. Se comprobaron las métricas de iluminación (\texttt{lighting\_\allowbreak metrics}) y las regresiones de renderizado (\texttt{render\_\allowbreak regressions}). El 12/12/2026 se superaron las tres pruebas de la compilación \texttt{Release} con Python~3. La prueba adicional \texttt{lighting\_\allowbreak benchmark\_\allowbreak smoke} ejecuta el banco de iluminación con una configuración reducida.
+
+La comprobación cruzada de Suzanne a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$) entre $W = 2{,}0\ \text{m}$ y $W = 4{,}0\ \text{m}$ arrojó exactamente el mismo error normalizado en vóxeles: $0{,}00801\,\Delta x$ ($0{,}1252$ frente a $0{,}2503\ \text{mm}$) en \texttt{JfaVoxelShell} y $0{,}05589\,\Delta x$ ($0{,}8733$ frente a $1{,}7467\ \text{mm}$) en \texttt{JfaGBufferSplat}.
+
+\subsection{Uso de herramientas de inteligencia artificial}
+\label{sec:uso_ia}
+
+En la Tabla~\ref{tab:uso_ia} se agrupan las intervenciones por actividad. Las instrucciones se resumen en castellano. El registro cronológico identifica los archivos y las peticiones de cada sesión.
+
+\begin{table}[htbp]
+  \centering
+  \small
+  \caption{Elementos elaborados o revisados con asistencia de inteligencia artificial y comprobaciones efectuadas.}
+  \label{tab:uso_ia}
+  \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}p{29mm}|>{\raggedright\arraybackslash}p{26mm}|>{\raggedright\arraybackslash}X|>{\raggedright\arraybackslash}X|}
+    \hline
+    \rowcolor{tablegray} \textbf{Elemento} & \textbf{Herramienta} & \textbf{Instrucciones resumidas} & \textbf{Comprobación} \\ \hline
+    Ficha, resúmenes, objetivos y planificación & Antigravity (Gemini) y ChatGPT & Redactar borradores, delimitar la aportación respecto al prototipo previo y revisar la coherencia de los objetivos y el calendario. & Se contrastaron los objetivos con las entregas y se compararon los plazos previstos con los hitos registrados. \\ \hline
+    Visor y filtrado temporal & Antigravity (Claude y Gemini) y Codex & Revisar el trazado de rayos, corregir la reproyección y ajustar el filtrado de la iluminación y las sombras móviles. & Se ejecutaron pruebas de regresión de iluminación, estabilidad temporal y visibilidad de las sombras. \\ \hline
+    Generación de SDF y código C++ y GLSL & Antigravity (Gemini) y Codex & Implementar y depurar la siembra y la propagación, conservar las observaciones de la malla rígida y corregir huecos en zonas finas. & Se compararon campos con controles analíticos y se midieron la cobertura tras dos giros y las invocaciones de cómputo. \\ \hline
+    Bancos de pruebas, guiones de análisis, tablas y figuras & Antigravity (Gemini) y Codex & Preparar las mediciones, separar los costes por etapa y comparar los generadores con el mismo factor de avance. & Se consultó el formato de salida en OpenGL, se repitieron los ensayos y se cotejaron las Tablas~\ref{tab:res_dinamico} y~\ref{tab:res_viewer} con los archivos CSV. \\ \hline
+    Memoria y conclusiones & Antigravity (Gemini) y Codex & Revisar el estilo académico, localizar contradicciones y ajustar las conclusiones al alcance de las mediciones. & Se contrastaron las afirmaciones con las tablas de resultados y se revisaron las citas y referencias internas. \\ \hline
+  \end{tabularx}
+\end{table}
