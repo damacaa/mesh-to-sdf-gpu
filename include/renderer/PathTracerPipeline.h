@@ -136,11 +136,23 @@ namespace renderer
 			float dynamicFloodMs = 0.0f;
 			float dynamicFinalizeMs = 0.0f;
 			bool hasDynamicBreakdown = false;
+			bool dynamicRebuilt = false;
+			uint32_t dynamicModifiedSeeds = 0;
+			uint32_t dynamicAddedSeeds = 0;
+			uint32_t dynamicRemovedSeeds = 0;
 			float renderMs = 0.0f;
 			float pathTraceMs = 0.0f;
 		};
 
+		struct DynamicReuseCounters
+		{
+			uint64_t totalFrames = 0;
+			uint64_t skippedFrames = 0;
+		};
+
 		const std::optional<FrameGpuTimings>& getFrameGpuTimings() const { return m_frameGpuTimings; }
+		DynamicReuseCounters getDynamicReuseCounters() const { return m_dynamicReuseCounters; }
+		const char* getDynamicPhaseLabel() const { return m_dynamicPhaseLabel; }
 
 		void render(const Camera& camera, double time, const SceneDefinition& scene, int displayWidth = 0, int displayHeight = 0);
 		enum class LightingStage { Raw, Temporal, Filtered };
@@ -189,6 +201,9 @@ namespace renderer
 		float m_dynamicReferenceGridSize = 0.0f;
 		std::optional<double> m_lastDynamicTime;
 		double m_dynamicTime = 0.0;
+		float m_boxStretch = 0.0f;
+		float m_previousBoxThicknessMm = 10.0f;
+		const char* m_dynamicPhaseLabel = "Moving";
 		Shader m_boundsShader;
 		bool m_hasDynamicField = false;
 		void drawVolumeBounds();
@@ -244,11 +259,16 @@ namespace renderer
 			};
 			std::array<GLuint, Count> timestamps{};
 			float sdfBuildMs = 0.0f;
+			size_t statsSlot = 0;
+			uint64_t dynamicEpoch = 0;
 			bool traced = false;
 			bool builtDynamicField = false;
 			bool capturedDynamicStages = false;
 		};
 		std::array<FrameGpuQueries, 8> m_gpuQueries{};
+		GLuint m_dynamicStatsBuffer = 0;
+		DynamicReuseCounters m_dynamicReuseCounters{};
+		uint64_t m_dynamicStatsEpoch = 0;
 		size_t m_nextGpuTimingResult = 0;
 		size_t m_pendingGpuTimings = 0;
 		float m_pendingSdfBuildMs = 0.0f;

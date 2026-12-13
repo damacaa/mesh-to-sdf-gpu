@@ -330,8 +330,8 @@ void testMovingDynamicMeshShadow()
     pipeline.render(camera, 0.0, scene);
 
     // Keep the floor visible while the observed mesh moves outside the shot.
-    camera.position = glm::vec3(-2.5f, 2.3f, 0.0f);
-    aim(0.0f, -44.0f);
+    camera.position = glm::vec3(-2.0f, 2.3f, 0.0f);
+    aim(0.0f, -40.0f);
     auto floorLighting = [&]() {
         pipeline.restartSampling(0);
         pipeline.render(camera, 0.45, scene);
@@ -364,8 +364,8 @@ void testMovingDynamicMeshShadow()
     camera.position = scene.cameraPosition;
     aim(0.0f, -3.0f);
     pipeline.render(camera, 0.0, scene);
-    camera.position = glm::vec3(-2.5f, 2.3f, 0.0f);
-    aim(0.0f, -44.0f);
+    camera.position = glm::vec3(-2.0f, 2.3f, 0.0f);
+    aim(0.0f, -40.0f);
     auto resizedRetained = floorLighting();
     require(pipeline.readDynamicSdfFormat() == renderer::SdfFormat::R16F,
         "The resized dynamic SDF must retain GL_R16F.");
@@ -575,6 +575,109 @@ void testRigidCaptureTurns()
     }
     checkGl();
     std::cout << "PASS: rigid captures reuse the field and preserve thin surfaces through two turns\n";
+}
+
+void testStretchingBoxConditionalRebuild()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    Pipeline::Config config;
+    config.renderWidth = 240;
+    config.renderHeight = 160;
+    config.enableFxaa = false;
+    config.atrousIterations = 0;
+    config.rayBounces = 1;
+    config.collectGpuTimings = true;
+    config.dynamicObject = Pipeline::DynamicObject::StretchingBox;
+    config.fixedBoxPose = true;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    auto scene = renderer::getPredefinedScenes().back();
+    scene.sdfModelPath.clear();
+    scene.enableSdf3DTexture = false;
+    scene.showTexturedMeshes = false;
+    scene.dynamicResolution = 48;
+    pipeline.setScene(scene, 5);
+    renderer::Camera camera(scene.cameraPosition);
+    camera.yaw = scene.cameraYaw;
+    camera.pitch = scene.cameraPitch;
+    camera.updateVectors();
+    camera.updateMatrix(config.renderWidth, config.renderHeight);
+
+    GLuint query = 0;
+    glGenQueries(1, &query);
+    auto renderAndMeasure = [&](double time) {
+        glBeginQuery(GL_COMPUTE_SHADER_INVOCATIONS, query);
+        pipeline.render(camera, time, scene);
+        glEndQuery(GL_COMPUTE_SHADER_INVOCATIONS);
+        GLuint count = 0;
+        glGetQueryObjectuiv(query, GL_QUERY_RESULT, &count);
+        glFinish();
+        return count;
+    };
+
+    // Fixed pose must rebuild on the first frame and reuse on the second frame.
+    const GLuint full = renderAndMeasure(0.0);
+    const auto fixedMask = pipeline.readSurfaceMask();
+    const GLuint reused = renderAndMeasure(0.0);
+    const auto firstTiming = pipeline.getFrameGpuTimings();
+    require(full == reused + 8u * 48 * 48 * 48,
+        "A fixed stretching box did not skip JFA on an identical frame.");
+    require(pipeline.readSurfaceMask() == fixedMask,
+        "Reusing the stretching box field changed the rendered surface.");
+    require(firstTiming && firstTiming->hasDynamicBreakdown && firstTiming->dynamicRebuilt
+        && firstTiming->dynamicModifiedSeeds > 0 && firstTiming->dynamicAddedSeeds > 0
+        && firstTiming->dynamicRemovedSeeds == 0,
+        "The initial stretching box frame did not report seed creation and rebuild.");
+
+    // Render one more fixed frame to read back the reused frame's async stats.
+    require(renderAndMeasure(0.0) == reused, "Repeated fixed frames did not keep reusing the field.");
+    const auto reusedTiming = pipeline.getFrameGpuTimings();
+    require(reusedTiming && reusedTiming->hasDynamicBreakdown && !reusedTiming->dynamicRebuilt
+        && reusedTiming->dynamicModifiedSeeds == 0,
+        "A reused stretching box frame reported modified seeds or a rebuild.");
+
+    // Enable the animated cycle with holds at maximum width (1..3 s) and maximum height (5..7 s).
+    pipeline.getConfig().fixedBoxPose = false;
+    pipeline.restartDynamicExperiment();
+    require(renderAndMeasure(0.0) == full, "Restarting the stretching box cycle did not rebuild.");
+    require(renderAndMeasure(0.25) == full, "Stretching the box did not trigger a JFA rebuild.");
+    require(renderAndMeasure(0.50) == full, "Continued stretching did not trigger a JFA rebuild.");
+    const auto stretchTiming = pipeline.getFrameGpuTimings();
+    require(stretchTiming && stretchTiming->hasDynamicBreakdown && stretchTiming->dynamicRebuilt
+        && stretchTiming->dynamicAddedSeeds > 0 && stretchTiming->dynamicRemovedSeeds > 0,
+        "Stretching did not detect both added and removed seeds.");
+
+    // Hold at maximum width: first frame enters hold, next frames reuse the field.
+    require(renderAndMeasure(1.5) == full, "Entering the max-width hold did not update the field.");
+    require(renderAndMeasure(2.0) == reused, "Holding at max width did not reuse the field.");
+    require(renderAndMeasure(2.5) == reused, "Continued max-width hold did not reuse the field.");
+    const auto holdWidthTiming = pipeline.getFrameGpuTimings();
+    require(holdWidthTiming && holdWidthTiming->hasDynamicBreakdown && !holdWidthTiming->dynamicRebuilt
+        && holdWidthTiming->dynamicModifiedSeeds == 0,
+        "The max-width hold did not report zero modified seeds.");
+
+    // Compress toward maximum height and verify rebuild with additions and removals.
+    require(renderAndMeasure(3.5) == full, "Compressing the box did not trigger a JFA rebuild.");
+    require(renderAndMeasure(4.0) == full, "Continued compression did not trigger a JFA rebuild.");
+    const auto compressTiming = pipeline.getFrameGpuTimings();
+    require(compressTiming && compressTiming->hasDynamicBreakdown && compressTiming->dynamicRebuilt
+        && compressTiming->dynamicAddedSeeds > 0 && compressTiming->dynamicRemovedSeeds > 0,
+        "Compressing did not detect both added and removed seeds.");
+
+    // Hold at maximum height: first frame enters hold, next frame reuses the field.
+    require(renderAndMeasure(5.5) == full, "Entering the max-height hold did not update the field.");
+    require(renderAndMeasure(6.0) == reused, "Holding at max height did not reuse the field.");
+
+    // Switching between Suzanne and the stretching box must force a clean rebuild and reset counters.
+    pipeline.getConfig().dynamicObject = Pipeline::DynamicObject::MovingMesh;
+    require(renderAndMeasure(6.1) == full, "Switching to Suzanne did not force a rebuild.");
+    require(pipeline.getDynamicReuseCounters().totalFrames == 0,
+        "Switching dynamic objects did not reset reuse counters.");
+    pipeline.getConfig().dynamicObject = Pipeline::DynamicObject::StretchingBox;
+    require(renderAndMeasure(6.2) == full, "Switching back to the stretching box did not force a rebuild.");
+
+    glDeleteQueries(1, &query);
+    checkGl();
+    std::cout << "PASS: stretching box detects added/removed seeds and reuses the field during holds\n";
 }
 
 void testSubvoxelDepth()
@@ -1254,6 +1357,7 @@ int main(int argc, char** argv)
             testPipeline();
             testMovingDynamicMeshShadow();
             testRigidCaptureTurns();
+            testStretchingBoxConditionalRebuild();
             testSubvoxelDepth();
             testGlobalGeometrySelection();
             testStaticAccumulationConvergence();

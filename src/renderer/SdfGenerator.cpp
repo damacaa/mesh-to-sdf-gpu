@@ -404,8 +404,8 @@ namespace renderer
 
 		// The resolve pass sets the X count only when a seed changes.
 		const GLuint groups = divUp(resolution, 4);
-		const GLuint command[] = { 0, groups, groups };
-		glNamedBufferData(m_captureDispatch, sizeof(command), command, GL_DYNAMIC_COPY);
+		const CaptureDispatchStats command{ 0, groups, groups, 0, 0, 0 };
+		glNamedBufferData(m_captureDispatch, sizeof(command), &command, GL_DYNAMIC_COPY);
 		m_allocatedJfaRes = resolution;
 		m_persistentSeedsValid = false;
 	}
@@ -638,16 +638,25 @@ namespace renderer
 		}
 
 		const bool useAccumulation = (params.method == SdfMethod::JfaCameraGBuffer && params.accumulateSeeds);
+		const bool keepHistory = useAccumulation || (capture != nullptr);
 		const bool persistentMismatch = !m_persistentSeedsValid
 			|| m_persistentRes != res
 			|| m_persistentWorldSize != params.worldSize
 			|| m_persistentWorldOffset != params.worldOffset
 			|| m_persistentModelTransform != params.modelTransform;
-		const bool clearPersistent = useAccumulation && (params.resetAccumulatedSeeds || persistentMismatch);
 		const bool rigidCapture = capture && useAccumulation;
-		const CaptureField field{ outputTexture.id, params.jfaVariant, params.shellHalfThicknessVoxels, params.unsignedDistance };
-		const bool reuseField = rigidCapture && !clearPersistent && !allocateOutput && field == m_lastCapture;
-		if (!useAccumulation)
+		const CaptureField field{
+			outputTexture.id,
+			params.jfaVariant,
+			params.shellHalfThicknessVoxels,
+			params.unsignedDistance,
+			useAccumulation
+		};
+		const bool captureModeMismatch = (capture != nullptr) && (field != m_lastCapture);
+		const bool clearPersistent = keepHistory
+			&& (params.resetAccumulatedSeeds || persistentMismatch || captureModeMismatch);
+		const bool reuseField = (capture != nullptr) && !clearPersistent && !allocateOutput && !captureModeMismatch;
+		if (!keepHistory)
 		{
 			m_persistentSeedsValid = false;
 		}
@@ -723,7 +732,9 @@ namespace renderer
 				m_jfaSeedResolveShader.setUniform("u_triangleCount", triCount);
 				m_jfaSeedResolveShader.setUniform("u_resolveMode", 0);
 				m_jfaSeedResolveShader.setUniform("u_accumulateSeeds", 0);
+				m_jfaSeedResolveShader.setUniform("u_storeHistory", 0);
 				m_jfaSeedResolveShader.setUniform("u_trackChanges", 0);
+				m_jfaSeedResolveShader.setUniform("u_countStats", 0);
 				m_jfaSeedResolveShader.dispatch(groups4, groups4, groups4);
 				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT);
 			}
@@ -775,20 +786,36 @@ namespace renderer
 				m_jfaSeedResolveShader.setUniform("u_triangleCount", triCount);
 				m_jfaSeedResolveShader.setUniform("u_resolveMode", 1);
 				m_jfaSeedResolveShader.setUniform("u_accumulateSeeds", useAccumulation ? 1 : 0);
+				m_jfaSeedResolveShader.setUniform("u_storeHistory", keepHistory ? 1 : 0);
 				m_jfaSeedResolveShader.setUniform("u_trackChanges", reuseField ? 1 : 0);
-				if (reuseField)
+				m_jfaSeedResolveShader.setUniform("u_countStats", capture ? 1 : 0);
+				if (capture)
 				{
-					glClearNamedBufferSubData(m_captureDispatch, GL_R32UI, 0, sizeof(GLuint), GL_RED_INTEGER, GL_UNSIGNED_INT, nullptr);
+					const CaptureDispatchStats resetCmd{ reuseField ? 0u : groups4, groups4, groups4, 0u, 0u, 0u };
+					glNamedBufferSubData(m_captureDispatch, 0, sizeof(resetCmd), &resetCmd);
 					glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, m_captureDispatch);
 				}
 				glUniform2i(m_jfaSeedResolveShader.getUniformLocation("u_atlasSize"), gbufW, gbufH);
 				m_jfaSeedResolveShader.dispatch(groups4, groups4, groups4);
 				m_jfaSeedResolveShader.memoryBarrier(GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
-					| (reuseField ? GL_COMMAND_BARRIER_BIT | GL_BUFFER_UPDATE_BARRIER_BIT : 0));
-				if (reuseField)
+					| (capture ? GL_BUFFER_UPDATE_BARRIER_BIT : 0)
+					| (reuseField ? GL_COMMAND_BARRIER_BIT : 0));
+				if (capture)
 				{
 					glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 1, 0);
-					glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, m_captureDispatch);
+					if (stageTimestamps && stageTimestamps->statsBuffer != 0)
+					{
+						glCopyNamedBufferSubData(
+							m_captureDispatch,
+							stageTimestamps->statsBuffer,
+							0,
+							stageTimestamps->statsOffset,
+							sizeof(CaptureDispatchStats));
+					}
+					if (reuseField)
+					{
+						glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, m_captureDispatch);
+					}
 				}
 			}
 		});
@@ -797,7 +824,7 @@ namespace renderer
 			markTimestamp(stageTimestamps->seedEnd);
 		}
 
-		if (useAccumulation)
+		if (keepHistory)
 		{
 			m_persistentSeedsValid = true;
 			m_persistentRes = res;
@@ -908,7 +935,7 @@ namespace renderer
 
 		if (reuseField)
 			glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, 0);
-		m_lastCapture = rigidCapture ? field : CaptureField{};
+		m_lastCapture = capture ? field : CaptureField{};
 		stats.totalGpuMs = stats.seedGpuMs + stats.floodGpuMs + stats.finalizeGpuMs;
 		return stats;
 	}

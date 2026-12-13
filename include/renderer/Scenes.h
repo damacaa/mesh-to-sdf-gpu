@@ -148,7 +148,7 @@ namespace renderer
 			cornell.enableSdf3DTexture = true;
 			cornell.sdfTextureResolution = 64;
 			cornell.sdfTextureWorldSize = 1.4f;
-			cornell.sdfTextureOffset = glm::vec3(0.0f, 0.8f, 0.0f);
+			cornell.sdfTextureOffset = glm::vec3(0.68f, 1.63f, 0.32f);
 			cornell.sdfTextureMaterialId = 14;
 			cornell.sdfMethod = SdfMethod::ExactBaseline;
 			cornell.jfaVariant = JfaVariant::JfaPlus1;
@@ -477,7 +477,7 @@ namespace renderer
 			sponza.name = "Sponza Atrium";
 			sponza.cameraPosition = glm::vec3(-5.0f, 2.3f, 0.0f);
 			sponza.cameraYaw = 0.0f;
-			sponza.cameraPitch = 4.0f;
+			sponza.cameraPitch = -6.0f;
 			sponza.hasDynamicObject = true;
 
 			sponza.glslShapesCode = R"(
@@ -508,17 +508,10 @@ namespace renderer
 			sponza.materials[14].roughness = 0.8f;
 			sponza.materials[14].metallic = 0.0f;
 
-			// Overhead sun light that shines into the atrium courtyard
+			// Sun light angled through the skylight to cast clear shadows across the courtyard floor
 			sponza.lights.push_back({.type = 0,
-									 .direction = glm::normalize(glm::vec3(0.25f, 0.90f, 0.20f)),
-									 .color = glm::vec4(1.0f, 0.95f, 0.85f, 2.5f)});
-			// Warm fill point lights along the main corridor
-			sponza.lights.push_back({.type = 1,
-									 .position = glm::vec3(-3.5f, 3.2f, 0.0f),
-									 .color = glm::vec4(1.0f, 0.85f, 0.65f, 1.8f)});
-			sponza.lights.push_back({.type = 1,
-									 .position = glm::vec3(3.5f, 3.2f, 0.0f),
-									 .color = glm::vec4(1.0f, 0.85f, 0.65f, 1.8f)});
+									 .direction = glm::normalize(glm::vec3(0.14f, 0.95f, 0.14f)),
+									 .color = glm::vec4(1.0f, 0.94f, 0.82f, 4.6f)});
 
 			scenes.push_back(sponza);
 		}

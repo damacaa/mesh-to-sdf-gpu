@@ -483,8 +483,164 @@ static void showLightControls(renderer::PathTracerPipeline& pipeline, renderer::
 	}
 }
 
+static std::string formatUnsigned(uint64_t value)
+{
+	std::string digits = std::to_string(value);
+	for (int pos = static_cast<int>(digits.size()) - 3; pos > 0; pos -= 3)
+	{
+		digits.insert(static_cast<size_t>(pos), ",");
+	}
+	return digits;
+}
+
+static void showDynamicStatusOverlay(const renderer::PathTracerPipeline& pipeline, const ImGuiIO& io)
+{
+	const auto& config = pipeline.getConfig();
+	using Object = renderer::PathTracerPipeline::DynamicObject;
+	const bool isSuzanne = (config.dynamicObject == Object::MovingMesh);
+	const int res = std::max(config.dynamicResolution, 8);
+
+	ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 12.0f, 12.0f), ImGuiCond_Always, ImVec2(1.0f, 0.0f));
+	ImGui::SetNextWindowSize(ImVec2(268.0f, 0.0f), ImGuiCond_Always);
+	constexpr auto flags = ImGuiWindowFlags_NoMove
+		| ImGuiWindowFlags_NoResize
+		| ImGuiWindowFlags_NoCollapse
+		| ImGuiWindowFlags_NoSavedSettings
+		| ImGuiWindowFlags_NoTitleBar
+		| ImGuiWindowFlags_NoFocusOnAppearing;
+	if (!ImGui::Begin("##DynamicSdfOverlay", nullptr, flags))
+	{
+		ImGui::End();
+		return;
+	}
+
+	ImGui::TextUnformatted("Dynamic SDF");
+	char resLabel[32];
+	std::snprintf(resLabel, sizeof(resLabel), "%d^3", res);
+	const float resWidth = ImGui::CalcTextSize(resLabel).x;
+	ImGui::SameLine(ImGui::GetWindowContentRegionMax().x - resWidth);
+	ImGui::TextDisabled("%s", resLabel);
+
+	ImGui::TextDisabled("%s  |  %s",
+		isSuzanne ? "Moving Suzanne" : "Stretching box",
+		pipeline.getDynamicPhaseLabel());
+	ImGui::Separator();
+
+	const auto& timing = pipeline.getFrameGpuTimings();
+	if (!timing)
+	{
+		ImGui::TextDisabled("Waiting for GPU timings...");
+		ImGui::End();
+		return;
+	}
+
+	if (ImGui::BeginTable("##DynamicSdfMetrics", 2, ImGuiTableFlags_SizingStretchProp))
+	{
+		ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch, 0.58f);
+		ImGui::TableSetupColumn("Value", ImGuiTableColumnFlags_WidthStretch, 0.42f);
+
+		auto rightText = [](const char* text, const ImVec4* color = nullptr) {
+			const float textW = ImGui::CalcTextSize(text).x;
+			const float avail = ImGui::GetContentRegionAvail().x;
+			if (avail > textW)
+				ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - textW));
+			if (color)
+				ImGui::TextColored(*color, "%s", text);
+			else
+				ImGui::TextUnformatted(text);
+		};
+
+		const ImVec4 rebuildColor(1.0f, 0.62f, 0.18f, 1.0f);
+		const ImVec4 reuseColor(0.28f, 0.88f, 0.46f, 1.0f);
+		const ImVec4 idleColor(0.55f, 0.72f, 0.85f, 1.0f);
+		const ImVec4 dimColor = ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled);
+
+		ImGui::TableNextRow();
+		ImGui::TableNextColumn();
+		ImGui::TextUnformatted("JFA status");
+		ImGui::TableNextColumn();
+		if (!timing->hasDynamicBreakdown)
+		{
+			rightText("IDLE", &idleColor);
+		}
+		else if (timing->dynamicRebuilt)
+		{
+			rightText("REBUILD", &rebuildColor);
+		}
+		else
+		{
+			rightText("REUSE", &reuseColor);
+		}
+
+		if (timing->hasDynamicBreakdown)
+		{
+			const std::string modStr = formatUnsigned(timing->dynamicModifiedSeeds);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextUnformatted("Modified seeds");
+			ImGui::TableNextColumn();
+			rightText(modStr.c_str());
+
+			char deltaBuf[48];
+			std::snprintf(deltaBuf, sizeof(deltaBuf), "+%u / -%u",
+				timing->dynamicAddedSeeds, timing->dynamicRemovedSeeds);
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("Added / Removed");
+			ImGui::TableNextColumn();
+			rightText(deltaBuf, &dimColor);
+
+			char msBuf[32];
+			auto timingRow = [&](const char* label, float ms, bool dimmed) {
+				std::snprintf(msBuf, sizeof(msBuf), "%.2f ms", ms);
+				ImGui::TableNextRow();
+				ImGui::TableNextColumn();
+				if (dimmed) ImGui::TextDisabled("%s", label);
+				else ImGui::TextUnformatted(label);
+				ImGui::TableNextColumn();
+				rightText(msBuf, dimmed ? &dimColor : nullptr);
+			};
+
+			const bool skipped = !timing->dynamicRebuilt;
+			timingRow("Seed generation", timing->dynamicSeedMs, false);
+			timingRow("Jump flooding", timing->dynamicFloodMs, skipped);
+			timingRow("Finalization", timing->dynamicFinalizeMs, skipped);
+
+			const float totalMs = timing->dynamicSeedMs + timing->dynamicFloodMs + timing->dynamicFinalizeMs;
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::Separator();
+			ImGui::TableNextColumn();
+			ImGui::Separator();
+			timingRow("Total", totalMs, false);
+		}
+
+		const auto counters = pipeline.getDynamicReuseCounters();
+		if (counters.totalFrames > 0)
+		{
+			const double pct = 100.0 * static_cast<double>(counters.skippedFrames)
+				/ static_cast<double>(counters.totalFrames);
+			char skipBuf[48];
+			std::snprintf(skipBuf, sizeof(skipBuf), "%.1f%% (%llu/%llu)",
+				pct,
+				static_cast<unsigned long long>(counters.skippedFrames),
+				static_cast<unsigned long long>(counters.totalFrames));
+			ImGui::TableNextRow();
+			ImGui::TableNextColumn();
+			ImGui::TextDisabled("Skipped JFA");
+			ImGui::TableNextColumn();
+			rightText(skipBuf, &dimColor);
+		}
+
+		ImGui::EndTable();
+	}
+
+	ImGui::End();
+}
+
 static void showSceneControls(renderer::PathTracerPipeline& pipeline, renderer::SceneDefinition& scene,
-	int sceneIndex, renderer::Camera& camera, int windowWidth, int windowHeight, float& moveSpeed)
+	int sceneIndex, renderer::Camera& camera, int windowWidth, int windowHeight, float& moveSpeed,
+	bool& showDynamicHud)
 {
 	int view = pipeline.getConfig().showTexturedMeshes ? 1 : 0;
 	if (ImGui::Combo("Geometry", &view, "Generated SDF\0Original textured meshes\0"))
@@ -501,8 +657,15 @@ static void showSceneControls(renderer::PathTracerPipeline& pipeline, renderer::
 		auto& config = pipeline.getConfig();
 		using Object = renderer::PathTracerPipeline::DynamicObject;
 		int object = static_cast<int>(config.dynamicObject);
-		if (ImGui::Combo("Object", &object, "Moving mesh\0Stretching box\0"))
+		if (ImGui::Combo("Object", &object, "Moving Suzanne\0Stretching box\0"))
 			config.dynamicObject = static_cast<Object>(object);
+		if (ImGui::Button(config.dynamicObject == Object::MovingMesh
+			? "Switch to stretching box" : "Switch to moving Suzanne"))
+		{
+			config.dynamicObject = (config.dynamicObject == Object::MovingMesh)
+				? Object::StretchingBox : Object::MovingMesh;
+		}
+		ImGui::SetItemTooltip("Press Tab to switch between Suzanne and the stretching box.");
 		const int dynResValues[] = { 24, 32, 48, 64, 96, 128 };
 		const char* dynResLabels[] = {
 			"24 x 24 x 24",
@@ -527,9 +690,9 @@ static void showSceneControls(renderer::PathTracerPipeline& pipeline, renderer::
 			config.dynamicResolution = dynResValues[dynResIdx];
 		ImGui::SliderFloat("Size (m)", &config.dynamicGridSize,
 			0.5f, 12.0f, "%.2f", ImGuiSliderFlags_AlwaysClamp);
+		ImGui::Checkbox("Pause animation", &config.pauseDynamicObject);
 		if (config.dynamicObject == Object::MovingMesh)
 		{
-			ImGui::Checkbox("Pause dynamic object", &config.pauseDynamicObject);
 			ImGui::Checkbox("Reference shadows", &config.useDynamicReference);
 			ImGui::SetItemTooltip("Use the full mesh as the reference for shadows.");
 			if (ImGui::Button("Clear observations")) pipeline.clearDynamicCapture();
@@ -541,6 +704,18 @@ static void showSceneControls(renderer::PathTracerPipeline& pipeline, renderer::
 			ImGui::SliderFloat("Box thickness (mm)", &pipeline.getConfig().boxThicknessMm,
 				0.1f, 100.0f, "%.1f", ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp);
 			ImGui::Checkbox("Use fixed box pose", &pipeline.getConfig().fixedBoxPose);
+			if (ImGui::Button("Restart cycle")) pipeline.restartDynamicExperiment();
+		}
+		ImGui::Checkbox("Show status overlay", &showDynamicHud);
+		if (const auto& timing = pipeline.getFrameGpuTimings(); timing && timing->hasDynamicBreakdown)
+		{
+			const ImVec4 statusColor = timing->dynamicRebuilt
+				? ImVec4(1.0f, 0.62f, 0.18f, 1.0f)
+				: ImVec4(0.28f, 0.88f, 0.46f, 1.0f);
+			const float totalMs = timing->dynamicSeedMs + timing->dynamicFloodMs + timing->dynamicFinalizeMs;
+			ImGui::TextColored(statusColor, "%s", timing->dynamicRebuilt ? "REBUILD" : "REUSE");
+			ImGui::SameLine();
+			ImGui::TextDisabled("|  %u seeds  |  %.2f ms", timing->dynamicModifiedSeeds, totalMs);
 		}
 	}
 	if (!ImGui::CollapsingHeader("Advanced settings")) return;
@@ -1082,6 +1257,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 	bool takeScreenshotRequested = false;
 	std::string lastScreenshotPath;
 	bool showUi = true;
+	bool showDynamicHud = true;
 	bool enableFpsLimit = true;
 	int targetFps = 60;
 	float smoothedWorkMs = 0.0f;
@@ -1118,6 +1294,13 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 
 					if (!io.WantCaptureKeyboard && !event.key.repeat)
 					{
+						if (event.key.scancode == SDL_SCANCODE_TAB && scenes[currentSceneIndex].hasDynamicObject)
+						{
+							using Object = renderer::PathTracerPipeline::DynamicObject;
+							auto& obj = pipeline.getConfig().dynamicObject;
+							obj = (obj == Object::MovingMesh) ? Object::StretchingBox : Object::MovingMesh;
+							break;
+						}
 						const int slot = event.key.scancode - SDL_SCANCODE_1;
 						if (slot >= 0 && slot < IM_ARRAYSIZE(viewerScenes))
 							switchScene(viewerScenes[slot]);
@@ -1263,7 +1446,7 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 					ImGui::EndTabItem();
 				};
 				tab("Scene", [&] {
-					showSceneControls(pipeline, scenes[currentSceneIndex], currentSceneIndex, camera, windowWidth, windowHeight, moveSpeed);
+					showSceneControls(pipeline, scenes[currentSceneIndex], currentSceneIndex, camera, windowWidth, windowHeight, moveSpeed, showDynamicHud);
 				});
 				tab("SDF Generation", [&] { showGenerationControls(pipeline, assetsRoot, meshError); });
 				tab("Inspector", [&] { showInspectorControls(pipeline); });
@@ -1274,6 +1457,10 @@ static void runViewer(SDL_Window* window, int windowWidth, int windowHeight, boo
 				ImGui::EndTabBar();
 			}
 			ImGui::End();
+			if (showDynamicHud && scenes[currentSceneIndex].hasDynamicObject)
+			{
+				showDynamicStatusOverlay(pipeline, io);
+			}
 		}
 
 		// Render Pipeline

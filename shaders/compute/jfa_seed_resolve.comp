@@ -19,6 +19,11 @@ layout(std430, binding = 0) readonly buffer TriangleBuffer
 layout(std430, binding = 1) buffer DispatchCommand
 {
 	uint groupsX;
+	uint groupsY;
+	uint groupsZ;
+	uint modifiedSeeds;
+	uint addedSeeds;
+	uint removedSeeds;
 };
 
 uniform sampler2D t_gbufferWorldPos;
@@ -31,7 +36,9 @@ uniform uint u_triangleCount;
 uniform int u_resolveMode; // 0 = Triangle SSBO, 1 = G-Buffer Atlas
 uniform ivec2 u_atlasSize;
 uniform int u_accumulateSeeds;
+uniform int u_storeHistory;
 uniform int u_trackChanges;
+uniform int u_countStats;
 uniform vec3 u_captureOrigin;
 uniform mat3 u_captureInvRotation;
 
@@ -46,19 +53,36 @@ void main()
 	vec3 voxelPos = voxelToWorld(coord, u_resolution, u_worldSize, u_worldOffset);
 	vec4 prevPos = vec4(0.0);
 	vec4 prevNorm = vec4(0.0);
-	if (u_accumulateSeeds == 1)
+	if (u_storeHistory != 0)
 	{
 		prevPos = imageLoad(u_persistentSeedPosTex, coord);
 		prevNorm = imageLoad(u_persistentSeedNormTex, coord);
 	}
+	bool prevValid = prevPos.w > 0.5;
 
 	uint packedSeed = imageLoad(u_seedAtomics, coord).r;
 	if (packedSeed == 0xFFFFFFFFu)
 	{
-		if (u_accumulateSeeds == 1 && prevPos.w > 0.5)
+		if (u_accumulateSeeds == 1)
 		{
-			imageStore(u_seedPosTex, coord, prevPos);
-			imageStore(u_seedNormTex, coord, prevNorm);
+			if (prevValid)
+			{
+				imageStore(u_seedPosTex, coord, prevPos);
+				imageStore(u_seedNormTex, coord, prevNorm);
+			}
+		}
+		else if (u_storeHistory != 0 && prevValid)
+		{
+			// Clear removed seeds from frame history in deformable mode.
+			imageStore(u_persistentSeedPosTex, coord, vec4(0.0));
+			imageStore(u_persistentSeedNormTex, coord, vec4(0.0));
+			if (u_trackChanges != 0)
+				atomicExchange(groupsX, gl_NumWorkGroups.x);
+			if (u_countStats != 0)
+			{
+				atomicAdd(modifiedSeeds, 1u);
+				atomicAdd(removedSeeds, 1u);
+			}
 		}
 		return;
 	}
@@ -71,7 +95,7 @@ void main()
 	{
 		if (idx >= u_triangleCount)
 		{
-			if (u_accumulateSeeds == 1 && prevPos.w > 0.5)
+			if (u_accumulateSeeds == 1 && prevValid)
 			{
 				imageStore(u_seedPosTex, coord, prevPos);
 				imageStore(u_seedNormTex, coord, prevNorm);
@@ -107,7 +131,7 @@ void main()
 	if (u_accumulateSeeds == 1)
 	{
 		bool replace = true;
-		if (prevPos.w > 0.5)
+		if (prevValid)
 		{
 			vec3 prevDiff = prevPos.xyz - voxelPos;
 			vec3 currDiff = resolvedPos.xyz - voxelPos;
@@ -128,11 +152,41 @@ void main()
 			imageStore(u_persistentSeedNormTex, coord, resolvedNorm);
 			if (u_trackChanges != 0)
 				atomicExchange(groupsX, gl_NumWorkGroups.x);
+			if (u_countStats != 0)
+			{
+				atomicAdd(modifiedSeeds, 1u);
+				if (!prevValid)
+					atomicAdd(addedSeeds, 1u);
+			}
 		}
 		else
 		{
 			resolvedPos = prevPos;
 			resolvedNorm = prevNorm;
+		}
+	}
+	else if (u_storeHistory != 0)
+	{
+		bool changed = true;
+		if (prevValid && u_trackChanges != 0)
+		{
+			float tolerance = u_worldSize / float(u_resolution.x) / 256.0;
+			bool posChanged = length(resolvedPos.xyz - prevPos.xyz) > tolerance;
+			bool normChanged = dot(resolvedNorm.xyz, prevNorm.xyz) < 0.9995;
+			changed = posChanged || normChanged;
+		}
+		if (changed)
+		{
+			imageStore(u_persistentSeedPosTex, coord, resolvedPos);
+			imageStore(u_persistentSeedNormTex, coord, resolvedNorm);
+			if (u_trackChanges != 0)
+				atomicExchange(groupsX, gl_NumWorkGroups.x);
+			if (u_countStats != 0)
+			{
+				atomicAdd(modifiedSeeds, 1u);
+				if (!prevValid)
+					atomicAdd(addedSeeds, 1u);
+			}
 		}
 	}
 

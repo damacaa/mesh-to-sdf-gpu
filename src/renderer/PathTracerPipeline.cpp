@@ -24,6 +24,56 @@ namespace renderer
 			return std::max(gridSize, 0.25f);
 		}
 
+		struct StretchingBoxState
+		{
+			float stretch = 0.0f;
+			const char* phaseLabel = "Fixed pose";
+		};
+
+		// Cycle over 8 s: stretch to +1, hold 2 s, compress to -1, hold 2 s, return to 0.
+		StretchingBoxState evaluateStretchingBox(double time, bool fixedPose, bool userPaused)
+		{
+			if (fixedPose)
+			{
+				return { 0.0f, "Fixed pose" };
+			}
+			constexpr double cycleSeconds = 8.0;
+			constexpr double halfPi = 1.57079632679489661923;
+			double t = std::fmod(time, cycleSeconds);
+			if (t < 0.0)
+			{
+				t += cycleSeconds;
+			}
+
+			StretchingBoxState state{};
+			if (t < 1.0)
+			{
+				state.stretch = static_cast<float>(std::sin(halfPi * t));
+				state.phaseLabel = userPaused ? "Paused" : "Stretching";
+			}
+			else if (t < 3.0)
+			{
+				state.stretch = 1.0f;
+				state.phaseLabel = userPaused ? "Paused" : "Hold (max width)";
+			}
+			else if (t < 5.0)
+			{
+				state.stretch = static_cast<float>(std::cos(halfPi * (t - 3.0)));
+				state.phaseLabel = userPaused ? "Paused" : "Compressing";
+			}
+			else if (t < 7.0)
+			{
+				state.stretch = -1.0f;
+				state.phaseLabel = userPaused ? "Paused" : "Hold (max height)";
+			}
+			else
+			{
+				state.stretch = static_cast<float>(-std::cos(halfPi * (t - 7.0)));
+				state.phaseLabel = userPaused ? "Paused" : "Stretching";
+			}
+			return state;
+		}
+
 		template<class Program>
 		void setDynamicBounds(const Program& shader, const glm::vec3& center, const glm::mat3& rotation, float gridSize)
 		{
@@ -109,6 +159,11 @@ namespace renderer
 			{
 				glDeleteQueries(FrameGpuQueries::Count, queries.timestamps.data());
 			}
+		}
+		if (m_dynamicStatsBuffer != 0)
+		{
+			glDeleteBuffers(1, &m_dynamicStatsBuffer);
+			m_dynamicStatsBuffer = 0;
 		}
 		m_sceneVolumes.clear();
 		glDeleteVertexArrays(1, &m_proceduralVao);
@@ -646,6 +701,27 @@ namespace renderer
 				result.dynamicSeedMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicSeedEnd);
 				result.dynamicFloodMs = elapsedMs(FrameGpuQueries::DynamicSeedEnd, FrameGpuQueries::DynamicFloodEnd);
 				result.dynamicFinalizeMs = elapsedMs(FrameGpuQueries::DynamicFloodEnd, FrameGpuQueries::DynamicFinalizeEnd);
+				if (m_dynamicStatsBuffer != 0)
+				{
+					CaptureDispatchStats stats{};
+					glGetNamedBufferSubData(
+						m_dynamicStatsBuffer,
+						static_cast<GLintptr>(queries.statsSlot * sizeof(CaptureDispatchStats)),
+						sizeof(CaptureDispatchStats),
+						&stats);
+					result.dynamicRebuilt = stats.groupsX > 0u;
+					result.dynamicModifiedSeeds = stats.modifiedSeeds;
+					result.dynamicAddedSeeds = stats.addedSeeds;
+					result.dynamicRemovedSeeds = stats.removedSeeds;
+					if (queries.dynamicEpoch == m_dynamicStatsEpoch)
+					{
+						++m_dynamicReuseCounters.totalFrames;
+						if (!result.dynamicRebuilt)
+						{
+							++m_dynamicReuseCounters.skippedFrames;
+						}
+					}
+				}
 			}
 			if (queries.traced)
 			{
@@ -661,12 +737,25 @@ namespace renderer
 			return nullptr;
 		}
 
-		auto& queries = m_gpuQueries[(m_nextGpuTimingResult + m_pendingGpuTimings) % m_gpuQueries.size()];
+		if (m_dynamicStatsBuffer == 0)
+		{
+			glCreateBuffers(1, &m_dynamicStatsBuffer);
+			glNamedBufferData(
+				m_dynamicStatsBuffer,
+				static_cast<GLsizeiptr>(m_gpuQueries.size() * sizeof(CaptureDispatchStats)),
+				nullptr,
+				GL_DYNAMIC_READ);
+		}
+
+		const size_t slot = (m_nextGpuTimingResult + m_pendingGpuTimings) % m_gpuQueries.size();
+		auto& queries = m_gpuQueries[slot];
 		if (queries.timestamps.front() == 0)
 		{
 			glGenQueries(FrameGpuQueries::Count, queries.timestamps.data());
 		}
 		queries.sdfBuildMs = sdfBuildMs;
+		queries.statsSlot = slot;
+		queries.dynamicEpoch = m_dynamicStatsEpoch;
 		queries.traced = false;
 		queries.builtDynamicField = false;
 		queries.capturedDynamicStages = false;
@@ -679,6 +768,9 @@ namespace renderer
 	{
 		m_dynamicTime = 0.0;
 		m_lastDynamicTime.reset();
+		m_boxStretch = 0.0f;
+		m_dynamicReuseCounters = {};
+		++m_dynamicStatsEpoch;
 		clearDynamicCapture();
 	}
 
@@ -702,6 +794,19 @@ namespace renderer
 			const float turnBlend = glm::smoothstep(-0.20f, 0.20f, std::cos(phase));
 			const float yaw = glm::radians(180.0f) * turnBlend;
 			rotation = glm::mat3(glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+			m_dynamicPhaseLabel = m_config.pauseDynamicObject ? "Paused" : "Moving";
+		}
+		else
+		{
+			if (m_lastDynamicTime && !m_config.pauseDynamicObject && !m_config.fixedBoxPose)
+				m_dynamicTime += std::max(0.0, time - *m_lastDynamicTime);
+			m_lastDynamicTime = time;
+			const auto boxState = evaluateStretchingBox(
+				m_dynamicTime,
+				m_config.fixedBoxPose,
+				m_config.pauseDynamicObject);
+			m_boxStretch = boxState.stretch;
+			m_dynamicPhaseLabel = boxState.phaseLabel;
 		}
 		m_dynamicCenter = center;
 		m_dynamicRotation = rotation;
@@ -757,9 +862,10 @@ namespace renderer
 		}
 		else
 		{
+			(void)time;
 			m_boxShader.use();
 			m_boxShader.setUniform("u_camMatrix", camera.cameraMatrix);
-			m_boxShader.setUniform("u_time", m_config.fixedBoxPose ? 0.0f : static_cast<float>(time));
+			m_boxShader.setUniform("u_stretch", m_boxStretch);
 			m_boxShader.setUniform("u_thickness", 0.001f * m_config.boxThicknessMm);
 			m_boxShader.setUniform("u_materialIndex", 15);
 			glBindVertexArray(m_proceduralVao);
@@ -914,6 +1020,7 @@ namespace renderer
 			&& canRunExactSdf(m_dynamicModel, m_config.dynamicResolution);
 		const glm::vec3 previousCenter = m_dynamicCenter;
 		const glm::mat3 previousRotation = m_dynamicRotation;
+		const float previousBoxStretch = m_boxStretch;
 		if (m_hasDynamicField)
 		{
 			const int dynamicRes = clampedDynamicResolution(m_config.dynamicResolution);
@@ -949,6 +1056,7 @@ namespace renderer
 				if (queries)
 				{
 					queries->builtDynamicField = true;
+					queries->dynamicEpoch = m_dynamicStatsEpoch;
 					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldStart], GL_TIMESTAMP);
 				}
 				if (updateCapture)
@@ -962,7 +1070,9 @@ namespace renderer
 							queries->timestamps[FrameGpuQueries::DynamicSplatEnd],
 							queries->timestamps[FrameGpuQueries::DynamicSeedEnd],
 							queries->timestamps[FrameGpuQueries::DynamicFloodEnd],
-							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd]
+							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd],
+							m_dynamicStatsBuffer,
+							static_cast<GLintptr>(queries->statsSlot * sizeof(CaptureDispatchStats))
 						};
 						buildDynamicField(&stageTimestamps);
 					}
@@ -1168,7 +1278,10 @@ namespace renderer
 			}
 			m_temporalShader.setUniform("u_dynamicPrevFromCurr", dynamicPrevFromCurr);
 			m_temporalShader.setUniform("u_dynamicMoved", dynamicMoved ? 1 : 0);
-			m_temporalShader.setUniform("u_rejectDynamic", m_hasDynamicField && !useDynamicMesh && !m_config.fixedBoxPose ? 1 : 0);
+			const bool boxDeformed = m_hasDynamicField && !useDynamicMesh
+				&& (m_boxStretch != previousBoxStretch || m_config.boxThicknessMm != m_previousBoxThicknessMm);
+			m_previousBoxThicknessMm = m_config.boxThicknessMm;
+			m_temporalShader.setUniform("u_rejectDynamic", boxDeformed ? 1 : 0);
 			m_temporalShader.setUniform("u_cameraMoved", cameraMoved ? 1 : 0);
 			m_temporalShader.setUniform("u_historyFixFrames", m_config.atrousIterations > 0 ? float(std::max(m_config.historyFixFrames, 0)) : 0.0f);
 
