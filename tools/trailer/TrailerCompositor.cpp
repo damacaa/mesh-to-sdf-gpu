@@ -83,6 +83,7 @@ namespace trailer
 		m_shader.setUniform("u_zoom", params.zoom);
 		m_shader.setUniform("u_splitPos", params.splitPos);
 		m_shader.setUniform("u_jfaPhase", params.jfaPhase);
+		m_shader.setUniform("u_panelABlend", params.panelABlend);
 		m_shader.setUniform("u_rectA", params.rectA);
 		m_shader.setUniform("u_rectB", params.rectB);
 		m_shader.setUniform("u_rectC", params.rectC);

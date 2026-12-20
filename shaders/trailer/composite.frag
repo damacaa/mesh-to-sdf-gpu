@@ -21,6 +21,7 @@ uniform float u_vignette;
 uniform float u_zoom;
 uniform float u_splitPos;
 uniform float u_jfaPhase;
+uniform float u_panelABlend;
 
 // Normalized GL UV bounds (xMin, yMin, xMax, yMax) for modes 3, 4, and 5.
 uniform vec4 u_rectA;
@@ -121,7 +122,16 @@ vec3 drawDualPanels(vec2 uv)
     {
         vec2 local = (uv - u_rectA.xy) / max(u_rectA.zw - u_rectA.xy, vec2(1e-5));
         vec2 srcUv = mix(u_uvCropA.xy, u_uvCropA.zw, local);
-        col = texture(t_texA, clamp(srcUv, 0.0, 1.0)).rgb;
+        vec3 colA = texture(t_texA, clamp(srcUv, 0.0, 1.0)).rgb;
+        if (u_panelABlend > 0.001)
+        {
+            vec3 colB = texture(t_texB, clamp(srcUv, 0.0, 1.0)).rgb;
+            col = mix(colA, colB, clamp(u_panelABlend, 0.0, 1.0));
+        }
+        else
+        {
+            col = colA;
+        }
     }
 
     // Panel B

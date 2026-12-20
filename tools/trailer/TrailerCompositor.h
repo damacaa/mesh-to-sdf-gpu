@@ -21,6 +21,7 @@ namespace trailer
 		float zoom = 1.0f;
 		float splitPos = 0.5f;
 		float jfaPhase = 0.0f;
+		float panelABlend = 0.0f;
 		glm::vec4 rectA{ 0.0f, 0.0f, 0.5f, 1.0f };
 		glm::vec4 rectB{ 0.5f, 0.0f, 1.0f, 1.0f };
 		glm::vec4 rectC{ 0.0f, 0.0f, 0.0f, 0.0f };

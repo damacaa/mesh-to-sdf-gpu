@@ -6,6 +6,12 @@
 
 namespace trailer
 {
+	enum class Language
+	{
+		En,
+		Es
+	};
+
 	float clamp01(float x);
 	float easeOutCubic(float x);
 	float easeInOutCubic(float x);
@@ -14,7 +20,7 @@ namespace trailer
 	class TrailerOverlay
 	{
 	public:
-		TrailerOverlay(int width, int height);
+		TrailerOverlay(int width, int height, Language lang = Language::En);
 		~TrailerOverlay();
 
 		TrailerOverlay(const TrailerOverlay&) = delete;
@@ -126,6 +132,18 @@ namespace trailer
 	private:
 		ImFont* loadFont(const char* const* candidates, int count, float sizePx, const ImWchar* ranges);
 		float s(float pxRef) const { return pxRef * m_scale; }
+		const char* tr(const char* en, const char* es) const
+		{
+			return (m_lang == Language::Es) ? es : en;
+		}
+		void localizeDecimal(char* buf) const
+		{
+			if (m_lang != Language::Es || !buf) return;
+			for (char* p = buf; *p; ++p)
+			{
+				if (*p == '.') *p = ',';
+			}
+		}
 		void drawTextTracked(
 			ImDrawList* dl,
 			ImFont* font,
@@ -139,6 +157,7 @@ namespace trailer
 		int m_width = 1920;
 		int m_height = 1080;
 		float m_scale = 1.0f;
+		Language m_lang = Language::En;
 
 		ImFont* m_sansReg = nullptr;
 		ImFont* m_sansBold = nullptr;
