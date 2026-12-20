@@ -78,6 +78,16 @@ namespace renderer
 		glm::mat3 invRotation = glm::mat3(1.0f);
 	};
 
+	struct CaptureDispatchStats
+	{
+		GLuint groupsX = 0;
+		GLuint groupsY = 0;
+		GLuint groupsZ = 0;
+		GLuint modifiedSeeds = 0;
+		GLuint addedSeeds = 0;
+		GLuint removedSeeds = 0;
+	};
+
 	struct AsyncStageTimestamps
 	{
 		GLuint start = 0;
@@ -86,6 +96,8 @@ namespace renderer
 		GLuint seedEnd = 0;
 		GLuint floodEnd = 0;
 		GLuint finalizeEnd = 0;
+		GLuint statsBuffer = 0;
+		GLintptr statsOffset = 0;
 	};
 
 	class SdfGenerator
@@ -146,6 +158,18 @@ namespace renderer
 		glm::vec3 m_cachedSsboAabbMax = glm::vec3(0.0f);
 		glm::mat4 m_cachedSsboTransform = glm::mat4(0.0f);
 		GLuint m_timeQuery = 0;
+		GLuint m_captureDispatch = 0;
+
+		struct CaptureField
+		{
+			GLuint texture = 0;
+			JfaVariant variant = JfaVariant::Standard;
+			float shellHalfThickness = 0.0f;
+			bool unsignedDistance = false;
+			bool accumulateSeeds = false;
+			bool operator==(const CaptureField&) const = default;
+		};
+		CaptureField m_lastCapture;
 
 		Texture3D m_atomicSeedTex;
 		Texture3D m_windingDeltaTex;

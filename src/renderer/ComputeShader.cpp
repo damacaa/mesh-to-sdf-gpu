@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 #include <glm/gtc/type_ptr.hpp>
 
 namespace renderer
@@ -24,29 +25,28 @@ namespace renderer
 		: m_computePath(computePath)
 	{
 		std::string rawSource = readFile(computePath);
-		if (!rawSource.empty())
+		if (rawSource.empty())
+			throw std::runtime_error("Cannot read the compute shader " + computePath);
+		if (!defines.empty())
 		{
-			if (!defines.empty())
+			size_t firstNewline = rawSource.find('\n');
+			std::string defineBlock;
+			for (const auto& def : defines)
 			{
-				size_t firstNewline = rawSource.find('\n');
-				std::string defineBlock;
-				for (const auto& def : defines)
-				{
-					defineBlock += "#define " + def + "\n";
-				}
-				if (firstNewline != std::string::npos)
-				{
-					rawSource.insert(firstNewline + 1, defineBlock);
-				}
-				else
-				{
-					rawSource = defineBlock + rawSource;
-				}
+				defineBlock += "#define " + def + "\n";
 			}
-			std::filesystem::path baseDir = std::filesystem::path(computePath).parent_path();
-			std::string processedSource = resolveIncludes(rawSource, baseDir);
-			compile(processedSource);
+			if (firstNewline != std::string::npos)
+			{
+				rawSource.insert(firstNewline + 1, defineBlock);
+			}
+			else
+			{
+				rawSource = defineBlock + rawSource;
+			}
 		}
+		std::filesystem::path baseDir = std::filesystem::path(computePath).parent_path();
+		std::string processedSource = resolveIncludes(rawSource, baseDir);
+		compile(processedSource);
 	}
 
 	ComputeShader::~ComputeShader()
@@ -140,7 +140,7 @@ namespace renderer
 					}
 					else
 					{
-						std::cerr << "ComputeShader include not found: " << incName << std::endl;
+						throw std::runtime_error("Cannot find " + incName + " from " + baseDir.string());
 					}
 				}
 			}
@@ -165,6 +165,13 @@ namespace renderer
 		checkCompileErrors(id, "PROGRAM");
 
 		glDeleteShader(computeShader);
+		GLint linked = GL_FALSE;
+		glGetProgramiv(id, GL_LINK_STATUS, &linked);
+		if (!linked)
+		{
+			free();
+			throw std::runtime_error("Cannot build the compute shader " + m_computePath);
+		}
 	}
 
 	void ComputeShader::checkCompileErrors(GLuint shader, const std::string& type)

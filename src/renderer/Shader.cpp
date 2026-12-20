@@ -3,6 +3,7 @@
 #include <fstream>
 #include <iostream>
 #include <sstream>
+#include <stdexcept>
 
 namespace renderer
 {
@@ -28,7 +29,8 @@ namespace renderer
 			m_lastWriteTime = std::filesystem::last_write_time(fragmentPath);
 		}
 		parseIncludes();
-		recompile();
+		if (!recompile())
+			throw std::runtime_error("Cannot build the shader program for " + vertexPath + " and " + fragmentPath);
 	}
 
 	Shader::~Shader()
@@ -88,8 +90,8 @@ namespace renderer
 		if (m_needsRecompile)
 		{
 			m_needsRecompile = false;
-			recompile();
-			m_hasRecompiled = true;
+			// Keep the last working program if a live edit fails.
+			m_hasRecompiled = recompile();
 		}
 
 		if (id != 0)
@@ -163,10 +165,13 @@ namespace renderer
 			{
 				m_includedFragmentContents.push_back(readFile(resolvedPath));
 			}
+			else if (incName == "shapes" || incName == "helper_functions")
+			{
+				m_includedFragmentContents.emplace_back();
+			}
 			else
 			{
-				// Procedural include slot
-				m_includedFragmentContents.push_back("");
+				throw std::runtime_error("Cannot find " + incName + " for " + m_fragmentPath);
 			}
 
 			pos = secondQuote + 1;
@@ -180,7 +185,8 @@ namespace renderer
 			m_includedFragmentContents[index] = code;
 			if (shouldRecompile)
 			{
-				recompile();
+				if (!recompile())
+					throw std::runtime_error("Cannot build the scene shader " + m_fragmentPath);
 				m_hasRecompiled = true;
 			}
 		}
@@ -237,14 +243,14 @@ namespace renderer
 		m_needsRecompile = true;
 	}
 
-	void Shader::recompile()
+	bool Shader::recompile()
 	{
 		std::string vertexSource = readFile(m_vertexPath);
 		std::string fragmentRaw = readFile(m_fragmentPath);
 
 		if (vertexSource.empty() || fragmentRaw.empty())
 		{
-			return;
+			return false;
 		}
 
 		std::string fragmentSource;
@@ -314,7 +320,7 @@ namespace renderer
 		{
 			glDeleteShader(vs);
 			glDeleteShader(fs);
-			return;
+			return false;
 		}
 
 		GLuint newProgram = glCreateProgram();
@@ -341,6 +347,7 @@ namespace renderer
 		{
 			glDeleteProgram(newProgram);
 		}
+		return linkSuccess != 0;
 	}
 
 	void Shader::checkCompileErrors(GLuint shader, const std::string& type)

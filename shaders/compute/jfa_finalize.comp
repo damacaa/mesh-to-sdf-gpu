@@ -19,6 +19,38 @@ uniform vec3 u_worldOffset;
 uniform int u_unsignedDistance;
 uniform float u_shellHalfThickness;
 uniform int u_useWindingVotes;
+uniform int u_checkOppositeFace;
+
+// Put the front face of the slab at the captured position.
+float slabDistance(vec3 diff, vec3 normal, float radius, float halfDepth)
+{
+	float axial = dot(diff, normal);
+	float radial = length(diff - axial * normal);
+	vec2 q = vec2(radial - radius, abs(axial + halfDepth) - halfDepth);
+	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+float includeOppositeFace(ivec3 coord, vec3 worldPos, vec3 normal, float voxel, float distance)
+{
+	// A thin surface can lie between two voxel centers. Both nearest samples can face out.
+	// Check nearby samples from the opposite side with a depth of at most one voxel.
+	ivec3 lo = max(coord - 1, ivec3(0));
+	ivec3 hi = min(coord + 1, u_resolution - 1);
+	float halfDepth = min(u_shellHalfThickness, 0.5 * voxel);
+	for (int z = lo.z; z <= hi.z; ++z)
+	for (int y = lo.y; y <= hi.y; ++y)
+	for (int x = lo.x; x <= hi.x; ++x)
+	{
+		ivec3 cell = ivec3(x, y, z);
+		vec3 otherNormal = imageLoad(u_seedNormTex, cell).xyz;
+		if (dot(normal, otherNormal) >= 0.0)
+			continue;
+		vec4 other = imageLoad(u_seedPosTex, cell);
+		if (other.w > 0.5)
+			distance = min(distance, slabDistance(worldPos - other.xyz, otherNormal, voxel, halfDepth));
+	}
+	return distance;
+}
 
 void main()
 {
@@ -46,13 +78,10 @@ void main()
 	}
 	else if (u_shellHalfThickness > 0.0)
 	{
-		// Build a thin signed slab behind each captured surface sample so the front face stays at zero.
-		float s = dot(diff, seedNorm);
-		float tPerp = length(diff - s * seedNorm);
 		float voxel = u_worldSize / float(u_resolution.x);
-		float patchRadius = 1.2 * voxel;
-		vec2 q2 = vec2(tPerp - patchRadius, abs(s + u_shellHalfThickness) - u_shellHalfThickness);
-		outDist = length(max(q2, vec2(0.0))) + min(max(q2.x, q2.y), 0.0);
+		outDist = slabDistance(diff, seedNorm, 1.2 * voxel, u_shellHalfThickness);
+		if (u_checkOppositeFace != 0 && outDist > 0.0 && dot(diff, diff) < voxel * voxel)
+			outDist = includeOppositeFace(coord, worldPos, seedNorm, voxel, outDist);
 	}
 	else if (u_useWindingVotes != 0)
 	{

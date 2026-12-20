@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
 #include <stdexcept>
 #include <utility>
@@ -20,6 +22,56 @@ namespace renderer
 		float clampedDynamicGridSize(float gridSize)
 		{
 			return std::max(gridSize, 0.25f);
+		}
+
+		struct StretchingBoxState
+		{
+			float stretch = 0.0f;
+			const char* phaseLabel = "Fixed pose";
+		};
+
+		// Cycle over 8 s: stretch to +1, hold 2 s, compress to -1, hold 2 s, return to 0.
+		StretchingBoxState evaluateStretchingBox(double time, bool fixedPose, bool userPaused)
+		{
+			if (fixedPose)
+			{
+				return { 0.0f, "Fixed pose" };
+			}
+			constexpr double cycleSeconds = 8.0;
+			constexpr double halfPi = 1.57079632679489661923;
+			double t = std::fmod(time, cycleSeconds);
+			if (t < 0.0)
+			{
+				t += cycleSeconds;
+			}
+
+			StretchingBoxState state{};
+			if (t < 1.0)
+			{
+				state.stretch = static_cast<float>(std::sin(halfPi * t));
+				state.phaseLabel = userPaused ? "Paused" : "Stretching";
+			}
+			else if (t < 3.0)
+			{
+				state.stretch = 1.0f;
+				state.phaseLabel = userPaused ? "Paused" : "Hold (max width)";
+			}
+			else if (t < 5.0)
+			{
+				state.stretch = static_cast<float>(std::cos(halfPi * (t - 3.0)));
+				state.phaseLabel = userPaused ? "Paused" : "Compressing";
+			}
+			else if (t < 7.0)
+			{
+				state.stretch = -1.0f;
+				state.phaseLabel = userPaused ? "Paused" : "Hold (max height)";
+			}
+			else
+			{
+				state.stretch = static_cast<float>(-std::cos(halfPi * (t - 7.0)));
+				state.phaseLabel = userPaused ? "Paused" : "Stretching";
+			}
+			return state;
 		}
 
 		template<class Program>
@@ -59,7 +111,6 @@ namespace renderer
 	{
 		m_boundsShader = Shader(shadersRoot + "/3d/volume_bounds.vert", shadersRoot + "/3d/volume_bounds.frag");
 		m_boxShader = Shader(shadersRoot + "/3d/stretching_box.vert", shadersRoot + "/3d/gbuffer.frag");
-		glGenVertexArrays(1, &m_proceduralVao);
 		m_gbufferShader = Shader(shadersRoot + "/3d/geometry.vert", shadersRoot + "/3d/gbuffer.frag");
 		m_sdfShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/3d/sdf_raymarching.frag");
 		m_temporalShader = Shader(shadersRoot + "/common/screen_plane.vert", shadersRoot + "/denoise/svgf_temporal.frag");
@@ -73,13 +124,11 @@ namespace renderer
 		{
 			m_sdfShader.addDefine("ANTIALIASING");
 		}
-		std::string dynamicModelPath = assetsRoot + "/monkey/demo.gltf";
-		if (std::filesystem::exists(dynamicModelPath))
-		{
-			m_dynamicModel.loadGLTF(dynamicModelPath);
-			const auto facingEntrance = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0, 1, 0));
-			m_dynamicMeshTransform = facingEntrance * m_dynamicModel.computeFitTransform(defaultDynamicModelExtent, glm::vec3(0), 0.33f);
-		}
+		const std::string dynamicModelPath = assetsRoot + "/monkey/demo.gltf";
+		if (!m_dynamicModel.loadGLTF(dynamicModelPath))
+			throw std::runtime_error("Cannot load the dynamic model " + dynamicModelPath);
+		const auto facingEntrance = glm::rotate(glm::mat4(1.0f), glm::radians(-90.0f), glm::vec3(0, 1, 0));
+		m_dynamicMeshTransform = facingEntrance * m_dynamicModel.computeFitTransform(defaultDynamicModelExtent, glm::vec3(0), 0.33f);
 
 		// Load Spatiotemporal Blue Noise (STBN) textures
 		std::string stbn0Path = assetsRoot + "/stbn/stbn0.bin";
@@ -99,6 +148,7 @@ namespace renderer
 		auto predefinedScenes = getPredefinedScenes();
 		initSceneTextures(predefinedScenes);
 		resize(m_config.renderWidth, m_config.renderHeight);
+		glGenVertexArrays(1, &m_proceduralVao);
 	}
 
 	PathTracerPipeline::~PathTracerPipeline()
@@ -109,6 +159,11 @@ namespace renderer
 			{
 				glDeleteQueries(FrameGpuQueries::Count, queries.timestamps.data());
 			}
+		}
+		if (m_dynamicStatsBuffer != 0)
+		{
+			glDeleteBuffers(1, &m_dynamicStatsBuffer);
+			m_dynamicStatsBuffer = 0;
 		}
 		m_sceneVolumes.clear();
 		glDeleteVertexArrays(1, &m_proceduralVao);
@@ -263,12 +318,45 @@ namespace renderer
 	{
 		m_sceneVolumes.clear();
 		m_sceneVolumes.resize(scenes.size());
-		m_referenceSdfTexture.dispose();
-		m_refResolution = 0;
+		discardReference();
 		m_lastSdfStats = SdfStats{};
 	}
 
-	static std::string resolveSdfModelPath(const std::string& modelPath);
+	void PathTracerPipeline::selectSdfModel(const std::string& modelPath)
+	{
+		// Keep the previous selection if the new mesh cannot load.
+		loadSdfModel(resolveSdfModelPath(modelPath));
+		m_config.sdfModelPath = modelPath;
+		clearAccumulatedSdfSeeds();
+	}
+
+	void PathTracerPipeline::selectSdfMethod(SdfMethod method)
+	{
+		m_config.sdfMethod = method;
+		m_config.realtimeSdfUpdate = method == SdfMethod::JfaCameraGBuffer;
+		if (m_config.realtimeSdfUpdate) clearAccumulatedSdfSeeds();
+	}
+
+	bool PathTracerPipeline::canRunExactSdf(const Model& model, int resolution) const
+	{
+		// Limit triangle tests per dispatch. Divide first to avoid integer overflow.
+		constexpr std::uint64_t maxTriangleTests = 10'000'000'000ULL;
+		const auto side = static_cast<std::uint64_t>(std::max(resolution, 8));
+		return m_config.allowLargeExactSdf || model.getTriangleCount() <= maxTriangleTests / side / side / side;
+	}
+
+	bool PathTracerPipeline::canRunExactSdf() const
+	{
+		return canRunExactSdf(m_sdfModel, m_config.sdfTextureResolution);
+	}
+
+	void PathTracerPipeline::discardReference()
+	{
+		m_referenceSdfTexture.dispose();
+		m_refResolution = 0;
+		m_lastSdfStats.hasReferenceComparison = false;
+		m_config.sliceViewMode = 0;
+	}
 
 	void PathTracerPipeline::setScene(const SceneDefinition& scene, int sceneIndex)
 	{
@@ -284,7 +372,7 @@ namespace renderer
 		m_config.sdfFormat = scene.sdfFormat;
 		m_config.sdfModelPath = scene.sdfModelPath;
 		m_config.autoFitSdfMesh = scene.autoFitSdfMesh;
-		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate;
+		m_config.realtimeSdfUpdate = scene.realtimeSdfUpdate && scene.sdfMethod != SdfMethod::ExactBaseline;
 		m_config.accumulateCameraSdfSeeds = scene.accumulateCameraSdfSeeds;
 		m_config.unsignedMeshDistance = scene.unsignedMeshDistance;
 		m_config.showTexturedMeshes = scene.showTexturedMeshes;
@@ -308,15 +396,10 @@ namespace renderer
 			&& (m_refResolution != m_config.sdfTextureResolution
 				|| m_refWorldSize != m_config.sdfTextureWorldSize
 				|| m_refWorldOffset != m_config.sdfTextureOffset
-				|| m_refModelPath != m_config.sdfModelPath
+				|| m_refModelPath != resolveSdfModelPath(m_config.sdfModelPath)
 				|| m_refAutoFit != m_config.autoFitSdfMesh
 				|| m_refUnsignedDistance != m_config.unsignedMeshDistance);
-		if (refMismatch)
-		{
-			m_referenceSdfTexture.dispose();
-			m_refResolution = 0;
-			m_lastSdfStats.hasReferenceComparison = false;
-		}
+		if (refMismatch) discardReference();
 
 		if (m_config.enableSdf3DTexture)
 		{
@@ -389,33 +472,16 @@ namespace renderer
 		return mask;
 	}
 
-	static std::string resolveSdfModelPath(const std::string& modelPath)
+	std::string PathTracerPipeline::resolveSdfModelPath(const std::string& modelPath) const
 	{
-		if (modelPath.empty())
-		{
-			return "";
-		}
-		if (std::filesystem::exists(modelPath))
-		{
-			return modelPath;
-		}
-#ifdef ASSETS_PATH
-		const std::string assetsDir = ASSETS_PATH;
-		const std::string directPath = assetsDir + "/" + modelPath;
-		if (std::filesystem::exists(directPath))
-		{
-			return directPath;
-		}
-		if (modelPath.rfind("assets/", 0) == 0)
-		{
-			const std::string strippedPath = assetsDir + "/" + modelPath.substr(7);
-			if (std::filesystem::exists(strippedPath))
-			{
-				return strippedPath;
-			}
-		}
-#endif
-		return modelPath;
+		if (modelPath.empty()) return {};
+		const std::filesystem::path path(modelPath);
+		if (path.is_absolute()) return path.string();
+
+		// Scene definitions include the assets directory. Custom paths can omit it.
+		const auto relative = path.lexically_normal();
+		const auto local = *relative.begin() == "assets" ? relative.lexically_relative("assets") : relative;
+		return (std::filesystem::path(m_assetsRoot) / local).lexically_normal().string();
 	}
 
 	void PathTracerPipeline::loadSdfModel(const std::string& resolvedPath)
@@ -428,17 +494,10 @@ namespace renderer
 		else if (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid())
 		{
 			Model loadedModel;
-			if (loadedModel.loadGLTF(resolvedPath))
-			{
-				m_sdfModel = std::move(loadedModel);
-				m_loadedSdfModelPath = resolvedPath;
-			}
-			else
-			{
-				m_sdfModel = Model();
-				m_loadedSdfModelPath.clear();
-				std::cerr << "PathTracerPipeline: Failed to load SDF mesh: " << resolvedPath << std::endl;
-			}
+			if (!loadedModel.loadGLTF(resolvedPath))
+				throw std::runtime_error("Cannot load the SDF mesh " + resolvedPath);
+			m_sdfModel = std::move(loadedModel);
+			m_loadedSdfModelPath = resolvedPath;
 		}
 	}
 
@@ -466,6 +525,16 @@ namespace renderer
 		loadSdfModel(resolvedPath);
 
 		const int res = std::max(resolution, 8);
+		// A mesh or grid change can make the current method too expensive.
+		if (!canRunExactSdf(m_sdfModel, res))
+		{
+			discardReference();
+			if (method == SdfMethod::ExactBaseline)
+			{
+				method = SdfMethod::JfaVoxelShell;
+				selectSdfMethod(method);
+			}
+		}
 		SdfGenerationParams params{};
 		params.method = method;
 		params.jfaVariant = jfaVariant;
@@ -496,7 +565,7 @@ namespace renderer
 			m_pendingSdfBuildMs += m_lastSdfStats.totalGpuMs;
 		}
 
-		if (m_referenceSdfTexture.id != 0 && !m_config.realtimeSdfUpdate)
+		if (m_referenceSdfTexture.id != 0)
 		{
 			const bool matchesRef = (m_refResolution == res
 				&& m_refWorldSize == worldSize
@@ -504,15 +573,13 @@ namespace renderer
 				&& m_refModelPath == resolvedPath
 				&& m_refAutoFit == autoFit
 				&& m_refUnsignedDistance == params.unsignedDistance);
-			if (matchesRef)
+			if (!matchesRef)
+			{
+				discardReference();
+			}
+			else if (!m_config.realtimeSdfUpdate)
 			{
 				m_sdfGenerator.computeErrorMetrics(m_sceneVolumes[sceneIndex].distance, m_referenceSdfTexture, m_lastSdfStats);
-			}
-			else
-			{
-				m_referenceSdfTexture.dispose();
-				m_refResolution = 0;
-				m_lastSdfStats.hasReferenceComparison = false;
 			}
 		}
 	}
@@ -548,6 +615,13 @@ namespace renderer
 		{
 			return;
 		}
+		const std::string resolvedPath = resolveSdfModelPath(m_config.sdfModelPath);
+		loadSdfModel(resolvedPath);
+		if (!canRunExactSdf())
+		{
+			discardReference();
+			return;
+		}
 		if (m_currentSceneIndex >= static_cast<int>(m_sceneVolumes.size()))
 		{
 			m_sceneVolumes.resize(m_currentSceneIndex + 1);
@@ -555,17 +629,6 @@ namespace renderer
 		if (m_sceneVolumes[m_currentSceneIndex].distance.id == 0)
 		{
 			generateSdf3DTexture(m_currentSceneIndex);
-		}
-
-		const std::string resolvedPath = resolveSdfModelPath(m_config.sdfModelPath);
-		if (!resolvedPath.empty() && (resolvedPath != m_loadedSdfModelPath || !m_sdfModel.isValid()))
-		{
-			Model loadedModel;
-			if (loadedModel.loadGLTF(resolvedPath))
-			{
-				m_sdfModel = std::move(loadedModel);
-				m_loadedSdfModelPath = resolvedPath;
-			}
 		}
 
 		const int res = std::max(m_config.sdfTextureResolution, 8);
@@ -638,6 +701,27 @@ namespace renderer
 				result.dynamicSeedMs = elapsedMs(FrameGpuQueries::DynamicCaptureStart, FrameGpuQueries::DynamicSeedEnd);
 				result.dynamicFloodMs = elapsedMs(FrameGpuQueries::DynamicSeedEnd, FrameGpuQueries::DynamicFloodEnd);
 				result.dynamicFinalizeMs = elapsedMs(FrameGpuQueries::DynamicFloodEnd, FrameGpuQueries::DynamicFinalizeEnd);
+				if (m_dynamicStatsBuffer != 0)
+				{
+					CaptureDispatchStats stats{};
+					glGetNamedBufferSubData(
+						m_dynamicStatsBuffer,
+						static_cast<GLintptr>(queries.statsSlot * sizeof(CaptureDispatchStats)),
+						sizeof(CaptureDispatchStats),
+						&stats);
+					result.dynamicRebuilt = stats.groupsX > 0u;
+					result.dynamicModifiedSeeds = stats.modifiedSeeds;
+					result.dynamicAddedSeeds = stats.addedSeeds;
+					result.dynamicRemovedSeeds = stats.removedSeeds;
+					if (queries.dynamicEpoch == m_dynamicStatsEpoch)
+					{
+						++m_dynamicReuseCounters.totalFrames;
+						if (!result.dynamicRebuilt)
+						{
+							++m_dynamicReuseCounters.skippedFrames;
+						}
+					}
+				}
 			}
 			if (queries.traced)
 			{
@@ -653,12 +737,25 @@ namespace renderer
 			return nullptr;
 		}
 
-		auto& queries = m_gpuQueries[(m_nextGpuTimingResult + m_pendingGpuTimings) % m_gpuQueries.size()];
+		if (m_dynamicStatsBuffer == 0)
+		{
+			glCreateBuffers(1, &m_dynamicStatsBuffer);
+			glNamedBufferData(
+				m_dynamicStatsBuffer,
+				static_cast<GLsizeiptr>(m_gpuQueries.size() * sizeof(CaptureDispatchStats)),
+				nullptr,
+				GL_DYNAMIC_READ);
+		}
+
+		const size_t slot = (m_nextGpuTimingResult + m_pendingGpuTimings) % m_gpuQueries.size();
+		auto& queries = m_gpuQueries[slot];
 		if (queries.timestamps.front() == 0)
 		{
 			glGenQueries(FrameGpuQueries::Count, queries.timestamps.data());
 		}
 		queries.sdfBuildMs = sdfBuildMs;
+		queries.statsSlot = slot;
+		queries.dynamicEpoch = m_dynamicStatsEpoch;
 		queries.traced = false;
 		queries.builtDynamicField = false;
 		queries.capturedDynamicStages = false;
@@ -671,6 +768,9 @@ namespace renderer
 	{
 		m_dynamicTime = 0.0;
 		m_lastDynamicTime.reset();
+		m_boxStretch = 0.0f;
+		m_dynamicReuseCounters = {};
+		++m_dynamicStatsEpoch;
 		clearDynamicCapture();
 	}
 
@@ -694,6 +794,19 @@ namespace renderer
 			const float turnBlend = glm::smoothstep(-0.20f, 0.20f, std::cos(phase));
 			const float yaw = glm::radians(180.0f) * turnBlend;
 			rotation = glm::mat3(glm::rotate(glm::mat4(1.0f), yaw, glm::vec3(0.0f, 1.0f, 0.0f)));
+			m_dynamicPhaseLabel = m_config.pauseDynamicObject ? "Paused" : "Moving";
+		}
+		else
+		{
+			if (m_lastDynamicTime && !m_config.pauseDynamicObject && !m_config.fixedBoxPose)
+				m_dynamicTime += std::max(0.0, time - *m_lastDynamicTime);
+			m_lastDynamicTime = time;
+			const auto boxState = evaluateStretchingBox(
+				m_dynamicTime,
+				m_config.fixedBoxPose,
+				m_config.pauseDynamicObject);
+			m_boxStretch = boxState.stretch;
+			m_dynamicPhaseLabel = boxState.phaseLabel;
 		}
 		m_dynamicCenter = center;
 		m_dynamicRotation = rotation;
@@ -709,6 +822,7 @@ namespace renderer
 			return;
 		SdfGenerationParams params;
 		params.method = SdfMethod::ExactBaseline;
+		params.format = SdfFormat::R32F;
 		params.unsignedDistance = false;
 		params.resolution = resolution;
 		params.worldSize = gridSize;
@@ -748,9 +862,10 @@ namespace renderer
 		}
 		else
 		{
+			(void)time;
 			m_boxShader.use();
 			m_boxShader.setUniform("u_camMatrix", camera.cameraMatrix);
-			m_boxShader.setUniform("u_time", m_config.fixedBoxPose ? 0.0f : static_cast<float>(time));
+			m_boxShader.setUniform("u_stretch", m_boxStretch);
 			m_boxShader.setUniform("u_thickness", 0.001f * m_config.boxThicknessMm);
 			m_boxShader.setUniform("u_materialIndex", 15);
 			glBindVertexArray(m_proceduralVao);
@@ -782,12 +897,25 @@ namespace renderer
 		glBindVertexArray(0);
 	}
 
+	SdfFormat PathTracerPipeline::readDynamicSdfFormat() const
+	{
+		if (!m_dynamicDistance.id)
+			throw std::logic_error("Build the dynamic SDF before reading its format.");
+
+		GLint format = 0;
+		glGetTextureLevelParameteriv(m_dynamicDistance.id, 0, GL_TEXTURE_INTERNAL_FORMAT, &format);
+		if (format == GL_R16F) return SdfFormat::R16F;
+		if (format == GL_R32F) return SdfFormat::R32F;
+		throw std::runtime_error("The dynamic SDF has an unsupported texture format.");
+	}
+
 	void PathTracerPipeline::buildDynamicField(const AsyncStageTimestamps* stageTimestamps)
 	{
 		if (!m_dynamicDistance.id)
 			m_dynamicSdfGenerator.init(m_shadersRoot);
 
 		SdfGenerationParams params;
+		params.format = SdfFormat::R16F;
 		params.resolution = clampedDynamicResolution(m_config.dynamicResolution);
 		params.worldSize = clampedDynamicGridSize(m_config.dynamicGridSize);
 		params.worldOffset = glm::vec3(0);
@@ -888,9 +1016,11 @@ namespace renderer
 			drawStaticModel(camera, true);
 		const bool useDynamicMesh = m_config.dynamicObject == DynamicObject::MovingMesh;
 		m_hasDynamicField = scene.hasDynamicObject && (!useDynamicMesh || m_dynamicModel.isValid());
-		const bool useReference = m_hasDynamicField && useDynamicMesh && m_config.useDynamicReference;
+		const bool useReference = m_hasDynamicField && useDynamicMesh && m_config.useDynamicReference
+			&& canRunExactSdf(m_dynamicModel, m_config.dynamicResolution);
 		const glm::vec3 previousCenter = m_dynamicCenter;
 		const glm::mat3 previousRotation = m_dynamicRotation;
+		const float previousBoxStretch = m_boxStretch;
 		if (m_hasDynamicField)
 		{
 			const int dynamicRes = clampedDynamicResolution(m_config.dynamicResolution);
@@ -926,6 +1056,7 @@ namespace renderer
 				if (queries)
 				{
 					queries->builtDynamicField = true;
+					queries->dynamicEpoch = m_dynamicStatsEpoch;
 					glQueryCounter(queries->timestamps[FrameGpuQueries::DynamicFieldStart], GL_TIMESTAMP);
 				}
 				if (updateCapture)
@@ -939,7 +1070,9 @@ namespace renderer
 							queries->timestamps[FrameGpuQueries::DynamicSplatEnd],
 							queries->timestamps[FrameGpuQueries::DynamicSeedEnd],
 							queries->timestamps[FrameGpuQueries::DynamicFloodEnd],
-							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd]
+							queries->timestamps[FrameGpuQueries::DynamicFinalizeEnd],
+							m_dynamicStatsBuffer,
+							static_cast<GLintptr>(queries->statsSlot * sizeof(CaptureDispatchStats))
 						};
 						buildDynamicField(&stageTimestamps);
 					}
@@ -1011,8 +1144,9 @@ namespace renderer
 			m_sdfShader.setUniform("u_sdfTextureOffset", m_config.sdfTextureOffset);
 			m_sdfShader.setUniform("u_sdfTextureMaterialId", m_config.sdfTextureMaterialId);
 			m_sdfShader.setUniform("u_unsignedMeshDistance", m_config.unsignedMeshDistance ? 1 : 0);
-			m_sdfShader.setUniform("u_approximateMeshDistance",
-				(m_config.sdfMethod != SdfMethod::ExactBaseline || m_config.unsignedMeshDistance) ? 1 : 0);
+			const bool reduceStep = m_config.reduceExactSdfStep || m_config.unsignedMeshDistance
+				|| m_config.sdfMethod != SdfMethod::ExactBaseline;
+			m_sdfShader.setUniform("u_sdfStepScale", reduceStep ? Config::reducedSdfStepScale : 1.0f);
 
 			// Materials
 			for (int i = 0; i < 16; ++i)
@@ -1144,7 +1278,10 @@ namespace renderer
 			}
 			m_temporalShader.setUniform("u_dynamicPrevFromCurr", dynamicPrevFromCurr);
 			m_temporalShader.setUniform("u_dynamicMoved", dynamicMoved ? 1 : 0);
-			m_temporalShader.setUniform("u_rejectDynamic", m_hasDynamicField && !useDynamicMesh && !m_config.fixedBoxPose ? 1 : 0);
+			const bool boxDeformed = m_hasDynamicField && !useDynamicMesh
+				&& (m_boxStretch != previousBoxStretch || m_config.boxThicknessMm != m_previousBoxThicknessMm);
+			m_previousBoxThicknessMm = m_config.boxThicknessMm;
+			m_temporalShader.setUniform("u_rejectDynamic", boxDeformed ? 1 : 0);
 			m_temporalShader.setUniform("u_cameraMoved", cameraMoved ? 1 : 0);
 			m_temporalShader.setUniform("u_historyFixFrames", m_config.atrousIterations > 0 ? float(std::max(m_config.historyFixFrames, 0)) : 0.0f);
 

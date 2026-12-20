@@ -1,6 +1,6 @@
 #version 460 core
 uniform mat4 u_camMatrix;
-uniform float u_time;
+uniform float u_stretch;
 uniform float u_thickness;
 out vec3 v_worldPos, v_normal, v_color;
 out vec2 v_texCoord;
@@ -19,8 +19,7 @@ void main()
 	vec3 normal = vec3(0);
 	normal[axis] = side;
 
-	float stretch = sin(u_time * 1.5);
-	vec3 halfSize = vec3(1.05 + 0.5 * stretch, 1.05 - 0.5 * stretch, 0.5 * u_thickness);
+	vec3 halfSize = vec3(1.05 + 0.5 * u_stretch, 1.05 - 0.5 * u_stretch, 0.5 * u_thickness);
 	// Turn the broad face toward the entrance camera.
 	const float yaw = 0.87;
 	mat3 rotation = mat3(vec3(cos(yaw), 0, -sin(yaw)), vec3(0, 1, 0), vec3(sin(yaw), 0, cos(yaw)));

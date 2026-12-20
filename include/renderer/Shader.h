@@ -61,7 +61,7 @@ namespace renderer
 		mutable std::unordered_map<std::string, GLint> m_uniformCache;
 
 		void parseIncludes();
-		void recompile();
+		bool recompile();
 		static std::string readFile(const std::filesystem::path& path);
 		static void checkCompileErrors(GLuint shader, const std::string& type);
 	};

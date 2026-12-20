@@ -70,8 +70,13 @@ namespace renderer
 			std::string sdfModelPath = "assets/monkey/demo.gltf";
 			bool autoFitSdfMesh = true;
 			bool realtimeSdfUpdate = false;
+			// Only the offline benchmark needs larger exact volumes.
+			bool allowLargeExactSdf = false;
 			bool accumulateCameraSdfSeeds = true;
 			bool unsignedMeshDistance = false;
+			// Use the same step for the signed reference and JFA in paired lighting tests.
+			bool reduceExactSdfStep = false;
+			static constexpr float reducedSdfStepScale = 0.85f;
 
 			// 2D Orthogonal SDF Slice Inspector
 			bool enableSliceInspector = false;
@@ -98,6 +103,9 @@ namespace renderer
 
 		void resize(unsigned int width, unsigned int height);
 		void setScene(const SceneDefinition& scene, int sceneIndex = 0);
+		void selectSdfModel(const std::string& modelPath);
+		void selectSdfMethod(SdfMethod method);
+		bool canRunExactSdf() const;
 		void resetAccumulation(bool resetTemporal = false);
 		void generateSdf3DTexture(int sceneIndex);
 		void generateSdf3DTexture(
@@ -128,17 +136,30 @@ namespace renderer
 			float dynamicFloodMs = 0.0f;
 			float dynamicFinalizeMs = 0.0f;
 			bool hasDynamicBreakdown = false;
+			bool dynamicRebuilt = false;
+			uint32_t dynamicModifiedSeeds = 0;
+			uint32_t dynamicAddedSeeds = 0;
+			uint32_t dynamicRemovedSeeds = 0;
 			float renderMs = 0.0f;
 			float pathTraceMs = 0.0f;
 		};
 
+		struct DynamicReuseCounters
+		{
+			uint64_t totalFrames = 0;
+			uint64_t skippedFrames = 0;
+		};
+
 		const std::optional<FrameGpuTimings>& getFrameGpuTimings() const { return m_frameGpuTimings; }
+		DynamicReuseCounters getDynamicReuseCounters() const { return m_dynamicReuseCounters; }
+		const char* getDynamicPhaseLabel() const { return m_dynamicPhaseLabel; }
 
 		void render(const Camera& camera, double time, const SceneDefinition& scene, int displayWidth = 0, int displayHeight = 0);
 		enum class LightingStage { Raw, Temporal, Filtered };
 		// Read linear RGB before contrast, gamma, and FXAA. Rows start at the bottom.
 		std::vector<glm::vec4> readLighting(LightingStage stage) const;
 		std::vector<unsigned char> readSurfaceMask() const;
+		SdfFormat readDynamicSdfFormat() const;
 		void restartSampling(int seed = 0);
 		bool isBlueNoiseAvailable() const { return m_blueNoiseAvailable; }
 		void saveScreenshot(const std::string& filename);
@@ -154,6 +175,9 @@ namespace renderer
 		std::string m_shadersRoot;
 		std::string m_assetsRoot;
 
+		std::string resolveSdfModelPath(const std::string& modelPath) const;
+		bool canRunExactSdf(const Model& model, int resolution) const;
+		void discardReference();
 		void loadSdfModel(const std::string& resolvedPath);
 		void drawStaticModel(const Camera& camera, bool writeSurface);
 		void drawDynamicObject(const Camera& camera, double time);
@@ -177,6 +201,9 @@ namespace renderer
 		float m_dynamicReferenceGridSize = 0.0f;
 		std::optional<double> m_lastDynamicTime;
 		double m_dynamicTime = 0.0;
+		float m_boxStretch = 0.0f;
+		float m_previousBoxThicknessMm = 10.0f;
+		const char* m_dynamicPhaseLabel = "Moving";
 		Shader m_boundsShader;
 		bool m_hasDynamicField = false;
 		void drawVolumeBounds();
@@ -232,11 +259,16 @@ namespace renderer
 			};
 			std::array<GLuint, Count> timestamps{};
 			float sdfBuildMs = 0.0f;
+			size_t statsSlot = 0;
+			uint64_t dynamicEpoch = 0;
 			bool traced = false;
 			bool builtDynamicField = false;
 			bool capturedDynamicStages = false;
 		};
 		std::array<FrameGpuQueries, 8> m_gpuQueries{};
+		GLuint m_dynamicStatsBuffer = 0;
+		DynamicReuseCounters m_dynamicReuseCounters{};
+		uint64_t m_dynamicStatsEpoch = 0;
 		size_t m_nextGpuTimingResult = 0;
 		size_t m_pendingGpuTimings = 0;
 		float m_pendingSdfBuildMs = 0.0f;

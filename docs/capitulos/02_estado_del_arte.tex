@@ -102,7 +102,7 @@ Para discernir la pertenencia interior/exterior sobre la cuadrícula volumétric
   \begin{equation}
     w(p) = \frac{1}{4\pi} \sum_{m=1}^{N_{\text{tris}}} \Omega_m(p)
   \end{equation}
-  donde $\Omega_m(p)$ representa el ángulo sólido con signo subtendido por el triángulo $m$ visto desde $p$. Para mallas estancas, $w(p) = 1$ en el interior y $w(p) = 0$ en el exterior. En mallas imperfectas con bordes abiertos o geometrías desconectadas, $w(p)$ adopta valores intermedios que decaen suavemente, permitiendo clasificar el interior mediante un umbral de decisión robusto (típicamente $w(p) \ge 0.5$). Su evaluación directa requiere una complejidad $\mathcal{O}(V^3 \cdot N_{\text{tris}})$, requiriendo aproximaciones jerárquicas tipo Barnes-Hut para su aceleración.
+  donde $\Omega_m(p)$ representa el ángulo sólido con signo subtendido por el triángulo $m$ visto desde $p$. En una superficie cerrada simple y orientada de forma coherente, $|w(p)|=1$ en el interior y $w(p)=0$ en el exterior. En presencia de bordes abiertos pueden obtenerse valores intermedios. El criterio $|w(p)| \ge 0{,}5$ permite asignar un signo en esos casos, aunque la superficie no delimite un interior único. La evaluación directa en una rejilla de $V^3$ vóxeles tiene una complejidad de $\mathcal{O}(V^3 \cdot N_{\text{tris}})$.
 \end{itemize}
 
 \subsection{Propagación espacial mediante Jump Flooding Algorithm (JFA) en 3D}
@@ -129,16 +129,16 @@ La adaptación de JFA a un volumen tridimensional se estructura en tres etapas s
 
 \subsubsection{Análisis de errores de aproximación y variantes \texorpdfstring{($\text{JFA}+1$, $1+\text{JFA}$)}{(JFA+1, 1+JFA)}}
 
-Aunque JFA exhibe un rendimiento sobresaliente en GPU, no calcula un diagrama de Voronoi estrictamente exacto debido a la naturaleza discreta del muestreo con pasos grandes. En ciertas configuraciones geométricas cóncavas o con detalles diagonales complejos, una semilla óptima puede quedar ``oculta'' o eclipsada detrás de semillas intermedias durante las fases de saltos largos ($k = V/2, V/4$), impidiendo que su información alcance a vóxeles que formalmente pertenecen a su celda de Voronoi.
+El muestreo con saltos grandes puede producir asignaciones incorrectas de semillas en el diagrama de Voronoi discreto. En ciertas configuraciones geométricas cóncavas o con detalles diagonales complejos, una semilla óptima puede quedar ``oculta'' o eclipsada detrás de semillas intermedias durante las fases de saltos largos ($k = V/2, V/4$), impidiendo que su información alcance a vóxeles que formalmente pertenecen a su celda de Voronoi.
 
-Rong y Tan \cite{rong2006} identificaron y cuantificaron esta tasa de error en espacios discretos. Para mitigar estas imprecisiones sin renunciar a la velocidad en GPU, propusieron variantes de compensación:
+Rong y Tan \cite{rong2006} analizaron los errores de asignación en espacios discretos. En su estudio posterior sobre las variantes de JFA \cite{rong2007} examinaron el efecto de añadir una pasada de salto unitario al principio o al final de la secuencia.
 
 \begin{itemize}
   \item \textbf{Variante $\text{JFA}+1$.} Se añade una pasada con salto unitario al final de la secuencia. Esto permite corregir parte de los errores locales en los límites entre regiones.
   \item \textbf{Variante $1+\text{JFA}$.} Se añade una pasada con salto unitario al principio de la secuencia. Las semillas pueden llegar a los vóxeles vecinos antes de las pasadas de mayor alcance.
 \end{itemize}
 
-En el contexto de este proyecto, la cuantificación experimental de este error de propagación frente al método exacto de \textit{compute shaders} constituye uno de los ejes principales de estudio del TFM.
+La comparación con el cálculo exhaustivo mide la discrepancia del campo completo. En ella intervienen la selección de semillas, la propagación y, en los campos con signo, la clasificación de los vóxeles. Para estudiar el efecto de la secuencia de saltos se mantienen fijos la siembra, el formato y el criterio de signo (Tabla~\ref{tab:res_variantes_128}).
 
 \subsection{Iluminación global en tiempo real y reconstrucción espaciotemporal}
 
@@ -171,7 +171,7 @@ La aportación principal de este trabajo consiste en diseñar, implementar y com
 A partir de este análisis se formulan las siguientes hipótesis de trabajo que guiarán la evaluación experimental:
 
 \begin{itemize}
-  \item \textbf{H1 (Escalabilidad temporal).} La alternativa basada en captura superficial y propagación mediante JFA 3D presentará un tiempo de generación en GPU significativamente inferior al del método exacto punto-triángulo cuando la complejidad geométrica de la escena sea elevada ($N_{\text{tris}} \gg 10^3$), manteniéndose el coste de las pasadas de propagación prácticamente constante para una resolución volumétrica fija $V^3$.
+  \item \textbf{H1 (Escalabilidad temporal).} Para las mallas de mayor complejidad del barrido se espera un tiempo de generación en GPU menor con captura superficial y JFA 3D que con el cálculo exhaustivo punto-triángulo. A resolución fija se espera que el tiempo de propagación varíe poco al aumentar el número de triángulos.
   \item \textbf{H2 (Compromiso entre precisión y consumo de memoria).} Se espera que el MAE y el RMSE calculados sobre el volumen sean inferiores al tamaño de un vóxel en las configuraciones evaluadas. Se espera un mayor uso de memoria temporal durante la generación con JFA 3D debido a las texturas auxiliares del esquema \textit{ping-pong}.
   \item \textbf{H3 (Viabilidad en consultas espaciales de iluminación).} Para resoluciones volumétricas medias y altas ($128^3$ y $256^3$), las desviaciones de distancia introducidas por JFA 3D no degradarán de forma crítica la iluminación indirecta difusa de un rebote ni la oclusión ambiental al combinarse con un \textit{surface bias} adaptado al tamaño de vóxel, concentrándose las diferencias visuales perceptibles en las penumbras de contacto y en las cavidades geométricas finas.
 \end{itemize}

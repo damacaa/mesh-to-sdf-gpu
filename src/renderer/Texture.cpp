@@ -7,6 +7,7 @@
 #include "renderer/Texture.h"
 #include <iostream>
 #include <vector>
+#include <stdexcept>
 
 namespace renderer
 {
@@ -43,8 +44,7 @@ namespace renderer
 		unsigned char* pixels = stbi_load(path.c_str(), &tex.m_width, &tex.m_height, &tex.m_channels, 4);
 		if (!pixels)
 		{
-			std::cerr << "Failed to load material map: " << path << std::endl;
-			return tex;
+			throw std::runtime_error("Cannot load the material map " + path);
 		}
 		glGenTextures(1, &tex.id);
 		glBindTexture(GL_TEXTURE_2D, tex.id);
