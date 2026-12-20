@@ -21,13 +21,91 @@ uniform float u_shellHalfThickness;
 uniform int u_useWindingVotes;
 uniform int u_checkOppositeFace;
 
+float seedPatchRadius(float seedValidWeight, float voxel)
+{
+	return (seedValidWeight > 1.01)
+		? clamp(seedValidWeight - 1.0, 0.35, 1.2) * voxel
+		: 1.2 * voxel;
+}
+
 // Put the front face of the slab at the captured position.
 float slabDistance(vec3 diff, vec3 normal, float radius, float halfDepth)
 {
 	float axial = dot(diff, normal);
 	float radial = length(diff - axial * normal);
 	vec2 q = vec2(radial - radius, abs(axial + halfDepth) - halfDepth);
+	if (q.x <= 0.0 && q.y <= 0.0)
+	{
+		// Keep front-face depth accurate when the patch radius is smaller than halfDepth.
+		float radialSlope = clamp(halfDepth / max(radius, 1e-6), 1.0, 2.0);
+		return max(q.x * radialSlope, q.y);
+	}
 	return length(max(q, vec2(0.0))) + min(max(q.x, q.y), 0.0);
+}
+
+float includeNeighborSlabs(ivec3 coord, vec3 worldPos, float voxel, float distance)
+{
+	ivec3 lo = max(coord - 1, ivec3(0));
+	ivec3 hi = min(coord + 1, u_resolution - 1);
+	for (int z = lo.z; z <= hi.z; ++z)
+	for (int y = lo.y; y <= hi.y; ++y)
+	for (int x = lo.x; x <= hi.x; ++x)
+	{
+		ivec3 cell = ivec3(x, y, z);
+		if (cell == coord)
+		{
+			continue;
+		}
+		vec4 other = imageLoad(u_seedPosTex, cell);
+		if (other.w < 0.5)
+		{
+			continue;
+		}
+		vec3 otherNormal = imageLoad(u_seedNormTex, cell).xyz;
+		float otherRadius = seedPatchRadius(other.w, voxel);
+		distance = min(distance, slabDistance(worldPos - other.xyz, otherNormal, otherRadius, u_shellHalfThickness));
+	}
+	return distance;
+}
+
+float clipConvexNeighbors(ivec3 coord, vec3 worldPos, vec3 seedPos, vec3 seedNorm, float voxel, float distance)
+{
+	ivec3 lo = max(coord - 1, ivec3(0));
+	ivec3 hi = min(coord + 1, u_resolution - 1);
+	for (int z = lo.z; z <= hi.z; ++z)
+	for (int y = lo.y; y <= hi.y; ++y)
+	for (int x = lo.x; x <= hi.x; ++x)
+	{
+		ivec3 cell = ivec3(x, y, z);
+		if (cell == coord)
+		{
+			continue;
+		}
+		vec4 other = imageLoad(u_seedPosTex, cell);
+		if (other.w < 0.5)
+		{
+			continue;
+		}
+		vec3 otherNormal = imageLoad(u_seedNormTex, cell).xyz;
+		float normalDot = dot(seedNorm, otherNormal);
+		if (normalDot >= 0.5 || normalDot <= -0.5)
+		{
+			continue;
+		}
+		vec3 seedDelta = other.xyz - seedPos;
+		if (dot(seedDelta, seedNorm) > 0.15 * voxel || dot(-seedDelta, otherNormal) > 0.15 * voxel)
+		{
+			continue;
+		}
+		vec3 otherDiff = worldPos - other.xyz;
+		float otherAxial = dot(otherDiff, otherNormal);
+		float otherRadial = length(otherDiff - otherAxial * otherNormal);
+		if (otherAxial > 0.0 && otherRadial < 2.0 * voxel)
+		{
+			distance = max(distance, otherAxial);
+		}
+	}
+	return distance;
 }
 
 float includeOppositeFace(ivec3 coord, vec3 worldPos, vec3 normal, float voxel, float distance)
@@ -79,8 +157,15 @@ void main()
 	else if (u_shellHalfThickness > 0.0)
 	{
 		float voxel = u_worldSize / float(u_resolution.x);
-		outDist = slabDistance(diff, seedNorm, 1.2 * voxel, u_shellHalfThickness);
-		if (u_checkOppositeFace != 0 && outDist > 0.0 && dot(diff, diff) < voxel * voxel)
+		float radius = seedPatchRadius(seedPos.w, voxel);
+		outDist = slabDistance(diff, seedNorm, radius, u_shellHalfThickness);
+		float distSq = dot(diff, diff);
+		// Prevent thin edge seeds from cutting notches into voxels behind the front face.
+		if (outDist > 0.0 && dot(diff, seedNorm) <= 0.0 && distSq < 6.25 * voxel * voxel)
+			outDist = includeNeighborSlabs(coord, worldPos, voxel, outDist);
+		if (outDist < 0.0 && distSq < 6.25 * voxel * voxel)
+			outDist = clipConvexNeighbors(coord, worldPos, seedPos.xyz, seedNorm, voxel, outDist);
+		if (u_checkOppositeFace != 0 && outDist > 0.0 && distSq < voxel * voxel)
 			outDist = includeOppositeFace(coord, worldPos, seedNorm, voxel, outDist);
 	}
 	else if (u_useWindingVotes != 0)

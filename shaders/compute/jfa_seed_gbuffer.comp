@@ -39,18 +39,36 @@ void main()
 	float voxelSize = u_worldSize / float(u_resolution.x);
 	vec3 gridOrigin = u_worldOffset - vec3(u_worldSize * 0.5);
 
-	ivec3 voxelCoord = ivec3(floor((worldPos - gridOrigin) / voxelSize));
-	if (any(lessThan(voxelCoord, ivec3(0))) || any(greaterThanEqual(voxelCoord, u_resolution)))
+	ivec3 baseCoord = ivec3(floor((worldPos - gridOrigin) / voxelSize - 0.5));
+	if (any(lessThan(baseCoord, ivec3(-1))) || any(greaterThanEqual(baseCoord, u_resolution)))
 	{
 		return;
 	}
 
-	vec3 voxelCenter = voxelToWorld(voxelCoord, u_resolution, u_worldSize, u_worldOffset);
-	float dist = length(worldPos - voxelCenter);
 	uint indexBits = captureIndexBits(u_atlasSize);
 	uint maxRank = min(0xFFFFu, (0xFFFFFFFFu >> indexBits) - 1u);
-	uint quantizedDist = uint(clamp(dist / voxelSize, 0.0, 1.0) * float(maxRank));
 	uint pixelIndex = uint(px.y * u_atlasSize.x + px.x);
-	uint packedSeed = (quantizedDist << indexBits) | pixelIndex;
-	imageAtomicMin(u_seedAtomics, voxelCoord, packedSeed);
+	// Normalize against two voxels so the eight surrounding voxel centers do not saturate.
+	float maxQuantDist = voxelSize * 2.0;
+
+	for (int dz = 0; dz <= 1; ++dz)
+	{
+		for (int dy = 0; dy <= 1; ++dy)
+		{
+			for (int dx = 0; dx <= 1; ++dx)
+			{
+				ivec3 voxelCoord = baseCoord + ivec3(dx, dy, dz);
+				if (any(lessThan(voxelCoord, ivec3(0))) || any(greaterThanEqual(voxelCoord, u_resolution)))
+				{
+					continue;
+				}
+
+				vec3 voxelCenter = voxelToWorld(voxelCoord, u_resolution, u_worldSize, u_worldOffset);
+				float dist = length(worldPos - voxelCenter);
+				uint quantizedDist = uint(clamp(dist / maxQuantDist, 0.0, 1.0) * float(maxRank));
+				uint packedSeed = (quantizedDist << indexBits) | pixelIndex;
+				imageAtomicMin(u_seedAtomics, voxelCoord, packedSeed);
+			}
+		}
+	}
 }
