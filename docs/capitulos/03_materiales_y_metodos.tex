@@ -28,7 +28,7 @@ Se han elegido C++20 y OpenGL 4.6 en perfil \textit{core} para gestionar los rec
     Lenguaje de programación & C++20 (ISO/IEC 14882:2020) & Núcleo de la aplicación, gestión de recursos y coordinación del \textit{pipeline} en GPU. \\ \hline
     API Gráfica & OpenGL 4.6 Core Profile / GLSL 4.60 & Ejecución de \textit{compute shaders}, FBOs, texturas 3D, SSBOs y \textit{deferred rendering}. \\ \hline
     SDL3 & Versión 3.2.16 & Creación de ventanas, contexto OpenGL, captura de eventos y temporización. \\ \hline
-    GLAD & Especificación Core 4.6 & Carga dinámica de punteros a funciones de OpenGL 4.6 en el host. \\ \hline
+    GLAD & Especificación Core 4.6 & Carga dinámica de punteros a funciones de OpenGL 4.6 en la CPU. \\ \hline
     GLM & Versión 0.9.6.3 & Operaciones con vectores, matrices y transformaciones. \\ \hline
     nlohmann/json & Versión 3.12.0 & Lectura de las descripciones de escenas y materiales en glTF 2.0 y GLB. \\ \hline
     Dear ImGui & Versión 1.92.8 WIP & Interfaz para ajustar parámetros e inspeccionar volúmenes. \\ \hline
@@ -105,7 +105,7 @@ El visor inicial se utilizó para comprobar el trazado a una muestra por píxel 
   \label{tab:fbos}
   \begin{tabularx}{\textwidth}{|>{\bfseries\raggedright\arraybackslash}p{36mm}|>{\raggedright\arraybackslash}p{20mm}|>{\raggedright\arraybackslash}p{21mm}|>{\raggedright\arraybackslash}p{22mm}|>{\raggedright\arraybackslash}X|}
     \hline
-    \rowcolor{tablegray} Recurso o FBO & Enlace & Textura & Formato & Datos almacenados \\ \hline
+    \rowcolor{tablegray} Recurso o FBO & \textit{Binding} & Textura & Formato & Datos almacenados \\ \hline
     \texttt{m\_sdfTexture} & Imagen & \texttt{Texture3D} & \texttt{GL\_R32F} & Campo 3D de prueba a partir de primitivas analíticas. \\ \hline
     \texttt{m\_primaryFbo} & Color 0--3 & \texttt{m\_primary*} & \texttt{GL\_RGBA16F} & Irradiancia demodulada, profundidad lineal, normal, posición de impacto y albedo. \\ \hline
     \texttt{m\_temporalFbo[2]} & Color 0--1 & \texttt{m\_temporal*} & \texttt{GL\_RGBA16F} & Irradiancia integrada, varianza temporal, momentos ($\mu_1, \mu_2$) y longitud de historial. \\ \hline
@@ -116,7 +116,7 @@ El visor inicial se utilizó para comprobar el trazado a una muestra por píxel 
 \begin{itemize}
   \item \textbf{Primitivas analíticas y ruido azul.} Se combinaron esferas, cajas, cilindros y planos para definir las primeras escenas. Tras localizar la intersección por \textit{sphere tracing}, se calcula la iluminación directa y se muestrea un rebote difuso o especular \cite{karis2013}. Para concentrar el error de muestreo en frecuencias altas se utilizan máscaras de ruido azul espaciotemporal \cite{wolfe2022egsr, wolfe2022nv} en texturas de $128 \times 128 \times 64$ \textit{texels}.
   \item \textbf{Texturas 3D de prueba.} Se generaron campos de una esfera, un conjunto de primitivas y una habitación con ventana. Con estos campos se comprobaron la interpolación trilineal, la estimación de normales mediante diferencias centrales y el desplazamiento del origen del rayo respecto a la superficie (\textit{surface bias}) en función del tamaño del vóxel.
-  \item \textbf{Reconstrucción espaciotemporal.} Se reproyectan las muestras y se comprueba la coherencia de las normales y de la distancia al plano antes de acumular el historial y los momentos de luminancia. Donde falta historial se utiliza un vecindario de $7 \times 7$ para estimar la varianza. En el pase espacial se aplica un filtro \textit{à trous} de $5 \times 5$ con saltos de longitud creciente \cite{dammertz2010}. En la configuración actual se aplican dos iteraciones por defecto y se pueden seleccionar hasta cinco. Al final se vuelve a aplicar el albedo y se convierte el resultado a sRGB.
+  \item \textbf{Reconstrucción espaciotemporal.} Se reproyectan las muestras y se comprueba la coherencia de las normales y de la distancia al plano antes de acumular el historial y los momentos de luminancia. Donde falta historial se utiliza una vecindad de $7 \times 7$ para estimar la varianza. En el pase espacial se aplica un filtro \textit{à trous} de $5 \times 5$ con saltos de longitud creciente \cite{dammertz2010}. En la configuración actual se aplican dos iteraciones por defecto y se pueden seleccionar hasta cinco. Al final se vuelve a aplicar el albedo y se convierte el resultado a sRGB.
   \item \textbf{Inspección del renderizado.} La interfaz permite ajustar la cámara y la iluminación y consultar la imagen sin filtrar, la irradiancia filtrada, la varianza, las normales y el albedo. En la Figura~\ref{fig:cornell_box} se observa la transferencia de color entre superficies. En la Figura~\ref{fig:primitivas_sdf} se aprecian las sombras suaves y las reflexiones.
 \end{itemize}
 
@@ -147,7 +147,7 @@ Para la evaluación comparativa de los métodos de generación de SDF a partir d
   \end{equation}
   En \textbf{Suzanne} (\texttt{demo.gltf}) se evalúan la distancia, la captura dinámica y la coincidencia del signo con el método de referencia. Para comprobar si la malla está cerrada se agrupan los vértices de posición idéntica y se cuentan las caras incidentes en cada arista sin distinguir su orientación. Una sola cara incidente identifica una arista de borde.
   \item \textbf{Cornell Box.} Escena de recinto cerrado con ángulos diedros rectos, paredes difusas cromáticas y malla central en textura 3D SDF, utilizada para evaluar el comportamiento de los generadores ante iluminación indirecta (\textit{color bleeding}) y oclusiones controladas.
-  \item \textbf{Crytek Sponza (\texttt{sponza.glb}).} Escena arquitectónica con más de $262.000$ triángulos, arcos, columnas, cortinas y detalles geométricos complejos, destinada a evaluar la escalabilidad temporal, el consumo de memoria, el tratamiento de superficies abiertas y la interacción con volúmenes SDF dinámicos.
+  \item \textbf{Crytek Sponza (\texttt{sponza.glb}).} Escena arquitectónica con más de $262\,000$ triángulos, arcos, columnas, cortinas y detalles geométricos complejos, destinada a evaluar la escalabilidad temporal, el consumo de memoria, el tratamiento de superficies abiertas y la interacción con volúmenes SDF dinámicos.
 \end{enumerate}
 
 \subsubsection{Protocolo de medición y métricas cuantitativas}

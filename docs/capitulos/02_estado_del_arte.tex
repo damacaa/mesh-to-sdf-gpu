@@ -81,7 +81,7 @@ El trabajo total es $\mathcal{O}(V^3 \cdot N_{\text{tris}})$. Con $128^3$ vóxel
 Asignar un signo escalar a la distancia euclídea ($+d$ para el exterior y $-d$ para el interior) requiere determinar la topología del objeto. En computación gráfica se distinguen fundamentalmente dos escenarios:
 
 \begin{enumerate}
-  \item \textbf{Mallas \textit{manifold} cerradas (\textit{watertight / 2-manifold}).} Objetos perfectamente estancos, orientables, sin auto-intersecciones ni aristas compartidas por más o menos de dos caras poligonales. En estas geometrías existe una frontera inequívoca entre el volumen interno y el espacio exterior.
+  \item \textbf{Mallas \textit{manifold} cerradas (\textit{watertight / 2-manifold}).} Objetos perfectamente estancos, orientables, sin autointersecciones ni aristas compartidas por más o menos de dos caras poligonales. En estas geometrías existe una frontera inequívoca entre el volumen interno y el espacio exterior.
   \item \textbf{Mallas abiertas o \textit{non-manifold} (\textit{open boundaries / polygon soup}).} Modelos comunes en entornos interactivos que contienen planos de grosor nulo, huecos geométricos, caras interiores espurias o discontinuidades en las normales de los vértices.
 \end{enumerate}
 
@@ -92,13 +92,13 @@ Para discernir la pertenencia interior/exterior sobre la cuadrícula volumétric
   \begin{equation}
     n_v = \sum_{k \in \mathcal{F}(v)} \theta_k \, n_{F_k}
   \end{equation}
-  De igual forma, para una arista compartida por dos caras se suman sus normales ponderadas. Cuando un vóxel determina cuál es la característica más cercana (cara, arista o vértice), el signo se calcula mediante el producto escalar entre el vector de desplazamiento al punto más cercano $q$ y la pseudonormal asociada $n_q$:
+  De igual forma, para una arista compartida por dos caras se suman sus normales ponderadas. Cuando un vóxel determina cuál es la primitiva más cercana (cara, arista o vértice), el signo se calcula mediante el producto escalar entre el vector de desplazamiento al punto más cercano $q$ y la pseudonormal asociada $n_q$:
   \begin{equation}
     \text{sign}(p) = \text{sign}\left( (p - q) \cdot n_q \right)
   \end{equation}
-  Este método es sumamente eficiente y de cómputo puramente local, pero resulta vulnerable si la malla no es estrictamente estanca o presenta caras invertidas, provocando inversiones de signo espurias que se propagan a través de las aperturas.
+  Este método es sumamente eficiente y de cómputo puramente local, pero resulta vulnerable si la malla no es estrictamente estanca o presenta caras invertidas, provocando inversiones de signo espurias que se propagan a través de las aberturas.
   \item \textbf{Recuento de intersecciones por paridad.} Se traza un rayo desde el punto de consulta hacia el exterior. Para una superficie cerrada y si se resuelven los casos degenerados, un número impar de cruces indica que el punto está dentro, y un número par indica que está fuera. Los cruces en aristas o vértices compartidos requieren un tratamiento específico. En una malla abierta, la clasificación puede depender de la dirección del rayo.
-  \item \textbf{\textit{Generalized Winding Numbers}.} Propuesto por Jacobson et al. \cite{jacobson2013}, generaliza el concepto topológico de \textit{winding number} a mallas poligonales arbitrarias con agujeros, auto-intersecciones y ruido geométrico. El \textit{winding number} $w(p)$ en un punto $p$ se define como la integral del ángulo sólido subtendido por la superficie orientada:
+  \item \textbf{\textit{Generalized Winding Numbers}.} Propuesto por Jacobson et al. \cite{jacobson2013}, generaliza el concepto topológico de \textit{winding number} a mallas poligonales arbitrarias con agujeros, autointersecciones y ruido geométrico. El \textit{winding number} $w(p)$ en un punto $p$ se define como la integral del ángulo sólido subtendido por la superficie orientada:
   \begin{equation}
     w(p) = \frac{1}{4\pi} \sum_{m=1}^{N_{\text{tris}}} \Omega_m(p)
   \end{equation}
@@ -155,7 +155,7 @@ Por esta razón, la arquitectura del TFM integra un \textit{pipeline} de reconst
 \begin{enumerate}
   \item \textbf{Demodulación del albedo (\textit{albedo demodulation}).} Desacopla la reflectancia de los materiales respecto a la irradiancia incidente ($E = L / \max(\rho, \epsilon)$), permitiendo que el filtro \textit{wavelet} suavice gradientes luminosos sin difuminar los detalles de textura del material.
   \item \textbf{Reproyección temporal.} Se localiza en fotogramas anteriores la muestra correspondiente al punto visible. Si las muestras son compatibles, se acumulan para aumentar el número efectivo de observaciones.
-  \item \textbf{Estimación y seguimiento de varianza.} Evalúa continuamente los momentos estadísticos de la señal luminosa ($\mu_1 = \mathbb{E}[L]$ y $\mu_2 = \mathbb{E}[L^2]$), computando la varianza local $\sigma^2 = \mu_2 - \mu_1^2$ para adaptar dinámicamente la agresividad del filtrado.
+  \item \textbf{Estimación y seguimiento de varianza.} Evalúa continuamente los momentos estadísticos de la señal luminosa ($\mu_1 = \mathbb{E}[L]$ y $\mu_2 = \mathbb{E}[L^2]$), computando la varianza local $\sigma^2 = \mu_2 - \mu_1^2$ para adaptar dinámicamente la intensidad del filtrado.
   \item \textbf{Filtrado multiescala \textit{à trous}.} Aplica un filtro espacial separable basado en \textit{wavelets} \cite{dammertz2010} sobre un \textit{kernel} $B_3$-spline de $5 \times 5$ en múltiples pasadas \textit{ping-pong} con saltos exponenciales crecientes ($2^i$ píxeles), ponderado por funciones de preservación de bordes (\textit{edge-stopping functions}) que detectan discontinuidades en normales, distancias al plano y varianza local.
 \end{enumerate}
 

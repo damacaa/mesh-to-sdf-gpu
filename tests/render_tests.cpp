@@ -680,6 +680,123 @@ void testStretchingBoxConditionalRebuild()
     std::cout << "PASS: stretching box detects added/removed seeds and reuses the field during holds\n";
 }
 
+void testStretchingBoxEdgeSmoothness()
+{
+    using Pipeline = renderer::PathTracerPipeline;
+    constexpr int w = 960;
+    constexpr int h = 540;
+    Pipeline::Config config;
+    config.renderWidth = w;
+    config.renderHeight = h;
+    config.geometryPreview = true;
+    config.enableFxaa = false;
+    config.enableAntialiasing = false;
+    config.dynamicObject = Pipeline::DynamicObject::StretchingBox;
+    config.fixedBoxPose = false;
+    Pipeline pipeline(config, SHADERS_PATH, ASSETS_PATH);
+    auto scene = renderer::getPredefinedScenes().back();
+    scene.sdfModelPath.clear();
+    scene.enableSdf3DTexture = false;
+    scene.dynamicResolution = 48;
+    pipeline.setScene(scene, 5);
+    renderer::Camera camera(scene.cameraPosition);
+    camera.yaw = scene.cameraYaw;
+    camera.pitch = scene.cameraPitch;
+    camera.updateVectors();
+    camera.updateMatrix(w, h);
+
+    struct PoseCase
+    {
+        double time;
+        float thicknessMm;
+    };
+    const std::array<PoseCase, 5> cases = {{
+        { 0.0, 10.0f },
+        { 0.45, 10.0f },
+        { 1.5, 10.0f },
+        { 4.6, 10.0f },
+        { 1.5, 0.1f }
+    }};
+
+    for (const PoseCase& c : cases)
+    {
+        pipeline.getConfig().boxThicknessMm = c.thicknessMm;
+        pipeline.restartDynamicExperiment();
+
+        pipeline.getConfig().showTexturedMeshes = true;
+        pipeline.render(camera, c.time, scene);
+        const auto meshMask = pipeline.readSurfaceMask();
+
+        pipeline.getConfig().showTexturedMeshes = false;
+        pipeline.render(camera, c.time, scene);
+        const auto fieldMask = pipeline.readSurfaceMask();
+
+        int visible = 0;
+        int hitBoth = 0;
+        int minY = h;
+        int maxY = -1;
+        std::vector<int> meshRight(h, -1);
+        std::vector<int> fieldRight(h, -1);
+        for (int y = 0; y < h; ++y)
+        {
+            for (int x = 0; x < w; ++x)
+            {
+                const size_t idx = static_cast<size_t>(y) * w + x;
+                if (meshMask[idx])
+                {
+                    ++visible;
+                    if (fieldMask[idx])
+                    {
+                        ++hitBoth;
+                    }
+                    meshRight[y] = x;
+                    minY = std::min(minY, y);
+                    maxY = std::max(maxY, y);
+                }
+                if (fieldMask[idx])
+                {
+                    fieldRight[y] = x;
+                }
+            }
+        }
+        require(visible > 1000 && maxY > minY, "Stretching box did not render enough pixels.");
+        require(hitBoth > 0.98f * visible, "Stretching box SDF has interior holes.");
+
+        const int margin = (maxY - minY) * 15 / 100;
+        const int y0 = minY + margin;
+        const int y1 = maxY - margin;
+        int minDelta = w;
+        int maxDelta = -w;
+        int maxAdjacentStep = 0;
+        int prevDelta = 0;
+        bool hasPrev = false;
+        for (int y = y0; y <= y1; ++y)
+        {
+            require(meshRight[y] >= 0 && fieldRight[y] >= 0,
+                "Stretching box silhouette is missing along the right edge.");
+            const int delta = fieldRight[y] - meshRight[y];
+            minDelta = std::min(minDelta, delta);
+            maxDelta = std::max(maxDelta, delta);
+            if (hasPrev)
+            {
+                maxAdjacentStep = std::max(maxAdjacentStep, std::abs(delta - prevDelta));
+            }
+            prevDelta = delta;
+            hasPrev = true;
+        }
+        std::cout << "Box t=" << c.time << " thick=" << c.thicknessMm
+                  << "mm: delta=[" << minDelta << "," << maxDelta
+                  << "] span=" << (maxDelta - minDelta)
+                  << " maxStep=" << maxAdjacentStep << '\n';
+        const int maxAllowedSpan = (c.thicknessMm >= 1.0f) ? 6 : 8;
+        require(maxDelta - minDelta <= maxAllowedSpan, "Stretching box right edge shows jagged sawtooth variation.");
+        require(maxAdjacentStep <= 3, "Stretching box right edge has a sharp step spike.");
+        require(maxDelta <= 10, "Stretching box right edge extends too far past the mesh.");
+    }
+    checkGl();
+    std::cout << "PASS: stretching box right edge stays smooth without holes across poses and thicknesses\n";
+}
+
 void testSubvoxelDepth()
 {
     using Pipeline = renderer::PathTracerPipeline;
@@ -1358,6 +1475,7 @@ int main(int argc, char** argv)
             testMovingDynamicMeshShadow();
             testRigidCaptureTurns();
             testStretchingBoxConditionalRebuild();
+            testStretchingBoxEdgeSmoothness();
             testSubvoxelDepth();
             testGlobalGeometrySelection();
             testStaticAccumulationConvergence();

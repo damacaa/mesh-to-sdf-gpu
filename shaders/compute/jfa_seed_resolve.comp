@@ -42,6 +42,40 @@ uniform int u_countStats;
 uniform vec3 u_captureOrigin;
 uniform mat3 u_captureInvRotation;
 
+// Estimate the surface patch radius in voxels from connected screen neighbors.
+float estimateCapturePatchRadiusVoxels(ivec2 px, vec3 worldPos, vec3 safeNormal, float voxelSize)
+{
+	const ivec2 offsets[4] = ivec2[](
+		ivec2(1, 0),
+		ivec2(-1, 0),
+		ivec2(0, 1),
+		ivec2(0, -1)
+	);
+	float radiusVoxels = 0.35;
+	for (int i = 0; i < 4; ++i)
+	{
+		ivec2 nbPx = px + offsets[i];
+		if (any(lessThan(nbPx, ivec2(0))) || any(greaterThanEqual(nbPx, u_atlasSize)))
+		{
+			continue;
+		}
+		vec4 nbObs = texelFetch(t_gbufferWorldPos, nbPx, 0);
+		if (nbObs.w < 0.5)
+		{
+			continue;
+		}
+		vec3 nbPos = u_captureInvRotation * (nbObs.xyz - u_captureOrigin);
+		vec3 nbNormal = normalize(u_captureInvRotation * unpackCaptureNormal(nbObs.w));
+		vec3 delta = nbPos - worldPos;
+		float dist = length(delta);
+		if (dot(safeNormal, nbNormal) > 0.0 && dist < 3.0 * voxelSize)
+		{
+			radiusVoxels = max(radiusVoxels, (1.8 * dist) / voxelSize);
+		}
+	}
+	return clamp(radiusVoxels, 0.35, 1.2);
+}
+
 void main()
 {
 	ivec3 coord = ivec3(gl_GlobalInvocationID.xyz);
@@ -123,8 +157,11 @@ void main()
 		vec3 worldPos = u_captureInvRotation * (observation.xyz - u_captureOrigin);
 		vec4 rawNormalSample = texelFetch(t_gbufferNormal, px, 0);
 		vec3 safeNormal = normalize(u_captureInvRotation * unpackCaptureNormal(observation.w));
+		float voxelSize = u_worldSize / float(u_resolution.x);
+		float patchRadiusVoxels = estimateCapturePatchRadiusVoxels(px, worldPos, safeNormal, voxelSize);
 
-		resolvedPos = vec4(worldPos, 1.0);
+		// Pack the patch radius into w above 1.0 so validity checks (> 0.5) stay unchanged.
+		resolvedPos = vec4(worldPos, 1.0 + patchRadiusVoxels);
 		resolvedNorm = vec4(safeNormal, rawNormalSample.w);
 	}
 
@@ -173,7 +210,8 @@ void main()
 			float tolerance = u_worldSize / float(u_resolution.x) / 256.0;
 			bool posChanged = length(resolvedPos.xyz - prevPos.xyz) > tolerance;
 			bool normChanged = dot(resolvedNorm.xyz, prevNorm.xyz) < 0.9995;
-			changed = posChanged || normChanged;
+			bool radiusChanged = abs(resolvedPos.w - prevPos.w) > 0.05;
+			changed = posChanged || normChanged || radiusChanged;
 		}
 		if (changed)
 		{
