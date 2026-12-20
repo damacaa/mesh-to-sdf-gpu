@@ -11,9 +11,9 @@ Todas las mediciones definitivas se ejecutaron mediante el banco automatizado \t
 
 Para reducir el efecto de la inicialización de recursos y documentar las condiciones de medida, se siguió el protocolo siguiente.
 \begin{itemize}
-  \item \textbf{Calentamiento y repeticiones.} En las pruebas de generación estática se ejecuta una pasada de calentamiento (ampliada a cuatro pasadas cuando la primera dura menos de $50\ \text{ms}$) para inicializar los recursos de la GPU. A continuación se miden cinco ejecuciones consecutivas sincronizadas mediante \texttt{glFinish()} y consultas \texttt{GL\_TIME\_ELAPSED} (reducidas automáticamente a tres si la pasada supera $250\ \text{ms}$, o a una si supera $1\,500\ \text{ms}$). Se informa de la \textbf{mediana} como estadístico principal por su robustez frente a valores atípicos.
-  \item \textbf{Guarda frente a reinicio del controlador y referencia particionada.} En mallas muy densas, un único despacho exhaustivo de \texttt{ExactBaseline} puede superar el límite de vigilancia (\textit{watchdog}) del controlador \texttt{amdgpu}. Cuando el tiempo estimado de un despacho único excede $2\,500\ \text{ms}$, el banco construye el mismo volumen de referencia mediante un shader idéntico particionado en bloques de planos $Z$ (\textit{chunked Z-slab}), con un objetivo aproximado de $150\ \text{ms}$ por bloque. La equivalencia numérica se verificó sobre Suzanne a $32^3$ frente a \texttt{ExactBaseline}, obteniéndose una diferencia máxima exacta de $0{,}0\ \text{m}$. El presupuesto máximo por referencia particionada se fijó en $50\ \text{s}$.
-  \item \textbf{Modelos evaluados.} Se generaron como controles cerrados un cubo de semilado $0{,}75\ \text{m}$ ($12$ triángulos) y siete icoesferas de radio $0{,}75\ \text{m}$ ($20$ a $81\,920$ triángulos). En Suzanne (\path{assets/monkey/demo.gltf}, $3\,936$ triángulos) se agruparon los vértices con coordenadas idénticas. Entre las $2\,012$ posiciones distintas se detectaron \textbf{84 aristas con una sola cara incidente}, distribuidas en cuatro contornos de $16$, $16$, $26$ y $26$ aristas en la zona de los ojos. Por tanto, Suzanne es una malla abierta. En Crytek Sponza se descartó un triángulo degenerado de los $262\,267$ originales. De los $262\,266$ restantes, $34\,940$ tienen materiales de doble cara o con recorte o mezcla alfa. Estos atributos de material no determinan el cierre de la malla.
+  \item \textbf{Precalentamiento (\textit{warm-up}) y repeticiones.} En las pruebas de generación estática se ejecuta una pasada de \textit{warm-up} (ampliada a cuatro pasadas cuando la primera dura menos de $50\ \text{ms}$) para inicializar los recursos de la GPU. A continuación se miden cinco ejecuciones consecutivas sincronizadas mediante \texttt{glFinish()} y consultas \texttt{GL\_TIME\_ELAPSED} (reducidas automáticamente a tres si la pasada supera $250\ \text{ms}$, o a una si supera $1\,500\ \text{ms}$). Se informa de la \textbf{mediana} como estadístico principal por su robustez frente a valores atípicos.
+  \item \textbf{Protección frente al reinicio del controlador y referencia particionada.} En mallas muy densas, una única ejecución exhaustiva de \texttt{ExactBaseline} puede superar el tiempo límite del \textit{watchdog} del controlador \texttt{amdgpu}. Cuando el tiempo estimado de una ejecución única excede $2\,500\ \text{ms}$, el banco construye el mismo volumen de referencia mediante un shader idéntico particionado en bloques de planos $Z$ (\textit{chunked Z-slab}), con un objetivo aproximado de $150\ \text{ms}$ por bloque. La equivalencia numérica se verificó sobre Suzanne a $32^3$ frente a \texttt{ExactBaseline}, obteniéndose una diferencia máxima exacta de $0{,}0\ \text{m}$. El presupuesto máximo por referencia particionada se fijó en $50\ \text{s}$.
+  \item \textbf{Modelos evaluados.} Se generaron como mallas de control cerradas un cubo de semilado $0{,}75\ \text{m}$ ($12$ triángulos) y siete icoesferas de radio $0{,}75\ \text{m}$ ($20$ a $81\,920$ triángulos). En Suzanne (\path{assets/monkey/demo.gltf}, $3\,936$ triángulos) se agruparon los vértices con coordenadas idénticas. Entre las $2\,012$ posiciones distintas se detectaron \textbf{84 aristas con una sola cara incidente}, distribuidas en cuatro contornos de $16$, $16$, $26$ y $26$ aristas en la zona de los ojos. Por tanto, Suzanne es una malla abierta. En Crytek Sponza se descartó un triángulo degenerado de los $262\,267$ originales. De los $262\,266$ restantes, $34\,940$ tienen materiales de doble cara o con recorte o mezcla alfa. Estos atributos de material no determinan el cierre de la malla.
   \item \textbf{Métricas normalizadas y banda cercana.} Se expresan el MAE, el RMSE, el percentil~99 y el error máximo en milímetros o en múltiplos del tamaño de vóxel $\Delta x = W/V$. Se evalúa también la banda cercana ($|f_{\text{ref}}| \le 2\,\Delta x$). En las mallas abiertas, el porcentaje de coincidencia de signo mide el acuerdo con la clasificación de referencia por ángulo sólido. En los campos sin signo se omite esta métrica.
 \end{itemize}
 
@@ -182,10 +182,10 @@ En la Tabla~\ref{tab:res_error_128_256} y la Figura~\ref{fig:pec4_error_precisio
 Para contrastar \textbf{H2} se exige que tanto el MAE como el RMSE globales sean inferiores a un vóxel.
 \begin{itemize}
   \item \textbf{Siembra por triángulos.} En las 19 configuraciones de la matriz con referencia disponible, \texttt{JfaVoxelShell} ($\text{JFA}+1$, \texttt{GL\_R32F}) cumplió ambos criterios. Los mayores valores se registraron en Sponza con signo a $128^3$ ($0{,}02251\,\Delta x$ de MAE y $0{,}37888\,\Delta x$ de RMSE). El cumplimiento de ambos criterios no acota el error local. En Suzanne, con $W=4\ \text{m}$, se alcanzaron máximos de $7{,}715\,\Delta x$ a $128^3$ y $17{,}389\,\Delta x$ a $256^3$. A $128^3$ se registraron $106$ discrepancias de signo entre $2\,097\,152$ vóxeles ($99{,}995$\,\% de coincidencia). Dado que Suzanne presenta contornos abiertos, este porcentaje cuantifica la concordancia entre dos criterios de clasificación y no permite establecer la exactitud del interior reconstruido.
-  \item \textbf{Siembra desde el atlas ortográfico.} A $128^3$, \texttt{JfaGBufferSplat} cumplió ambos criterios en el cubo, la icoesfera \texttt{s4} y Suzanne. En Sponza sin signo, a la misma resolución, el MAE fue de $0{,}6557\,\Delta x$, pero el RMSE alcanzó $2{,}2747\,\Delta x$. A $256^3$ ambos superaron el umbral ($1{,}2968\,\Delta x$ y $4{,}5512\,\Delta x$, respectivamente). Las seis vistas exteriores no permiten sembrar directamente las superficies ocultas del atrio.
+  \item \textbf{Siembra desde el atlas ortográfico.} A $128^3$, \texttt{JfaGBufferSplat} cumplió ambos criterios en el cubo, la icoesfera \texttt{s4} y Suzanne. En Sponza sin signo, a la misma resolución, el MAE fue de $0{,}6557\,\Delta x$, pero el RMSE alcanzó $2{,}2747\,\Delta x$. A $256^3$ ambos superaron el umbral ($1{,}2968\,\Delta x$ y $4{,}5512\,\Delta x$, respectivamente). En consecuencia, las seis vistas ortográficas exteriores dejan una geometría interior muy degradada en Crytek Sponza: solo capturan la envolvente externa y la cubierta superior, omitiendo columnatas, arcos, cortinas y galerías interiores.
 \end{itemize}
 
-En los cortes centrales de la Figura~\ref{fig:pec4_slices_error_matrix} se observa una mayor extensión de las desviaciones del atlas en el interior de Sponza. La escala de color se satura en $1\,\Delta x$. Los valores que superan ese límite se cuantifican en la Tabla~\ref{tab:res_error_128_256}.
+En los cortes centrales de la Figura~\ref{fig:pec4_slices_error_matrix} se observa la extensión de este fallo en todo el atrio de Sponza. La escala de color se satura en $0{,}5\,\Delta x$ en Suzanne y en $2{,}0\,\Delta x$ en Sponza. Los valores que superan ese límite se cuantifican en la Tabla~\ref{tab:res_error_128_256}, y el impacto visual en el interior 3D se muestra en la Figura~\ref{fig:pec4_sponza_gbuffer_broken}.
 
 \begin{figure}[htbp]
   \centering
@@ -252,7 +252,7 @@ El principal coste de JFA 3D reside en sus texturas temporales de propagación. 
   \item Doble \textit{buffer ping-pong} de posiciones y normales ($4 \times \texttt{GL\_RGBA32F}$): $64\ \text{B/vóxel}$.
   \item Semillas persistentes ($2 \times \texttt{GL\_RGBA32F}$): $32\ \text{B/vóxel}$ (solo en \texttt{JfaCameraGBuffer} con acumulación temporal).
 \end{itemize}
-A estas texturas se añade el SSBO de triángulos ($96\ \text{B/triángulo}$: $0{,}36\ \text{MiB}$ en Suzanne y $24{,}01\ \text{MiB}$ en Sponza) para \texttt{ExactBaseline} y \texttt{JfaVoxelShell}, o el atlas ortográfico $3\times 2$ ($768\times 512$ píxeles $\times 48\ \text{B/píxel} = 18{,}00\ \text{MiB}$) en las capturas G-Buffer fuera de línea. La Tabla~\ref{tab:res_vram} y la Figura~\ref{fig:pec4_vram_breakdown} distinguen entre la memoria \textbf{activa} estrictamente necesaria para cada modo y el total actualmente \textbf{reservado}.
+A estas texturas se añade el SSBO de triángulos ($96\ \text{B/triángulo}$: $0{,}36\ \text{MiB}$ en Suzanne y $24{,}01\ \text{MiB}$ en Sponza) para \texttt{ExactBaseline} y \texttt{JfaVoxelShell}, o el atlas ortográfico $3\times 2$ ($768\times 512$ píxeles $\times 48\ \text{B/píxel} = 18{,}00\ \text{MiB}$) en las capturas G-Buffer \textit{offline}. La Tabla~\ref{tab:res_vram} y la Figura~\ref{fig:pec4_vram_breakdown} distinguen entre la memoria \textbf{activa} estrictamente necesaria para cada modo y el total actualmente \textbf{reservado}.
 
 \begin{table}[htbp]
   \centering
@@ -277,7 +277,7 @@ A estas texturas se añade el SSBO de triángulos ($96\ \text{B/triángulo}$: $0
   \label{fig:pec4_vram_breakdown}
 \end{figure}
 
-En Sponza a $256^3$, la reserva temporal estimada fue de $1\,688{,}01\ \text{MiB}$ para \texttt{JfaVoxelShell} y $24{,}01\ \text{MiB}$ para \texttt{ExactBaseline}, incluido el SSBO. El cociente de aproximadamente $70\times$ corresponde solo a los recursos temporales. Al sumar la salida \texttt{GL\_R32F} de $64\ \text{MiB}$ a ambos métodos, el cociente se reduce a $19{,}9\times$. En el modo sin signo se utilizan $1\,112{,}01\ \text{MiB}$ de los recursos temporales reservados. La reserva bajo demanda permitiría prescindir en principio de $576\ \text{MiB}$, aunque no se ha medido una implementación de esta optimización.
+En Sponza a $256^3$, la reserva de memoria temporal estimada fue de $1\,688{,}01\ \text{MiB}$ para \texttt{JfaVoxelShell} y $24{,}01\ \text{MiB}$ para \texttt{ExactBaseline}, incluido el SSBO. El cociente de aproximadamente $70\times$ corresponde solo a los recursos temporales. Al sumar la salida \texttt{GL\_R32F} de $64\ \text{MiB}$ a ambos métodos, el cociente se reduce a $19{,}9\times$. En el modo sin signo se utilizan $1\,112{,}01\ \text{MiB}$ de los recursos temporales reservados. La reserva bajo demanda permitiría prescindir en principio de $576\ \text{MiB}$, aunque no se ha medido una implementación de esta optimización.
 
 \subsection{Captura desde G-Buffer de cámara y volumen dinámico en Sponza}
 \label{sec:res_dinamico}
@@ -299,7 +299,7 @@ Se acumularon hasta doce vistas en perspectiva de Suzanne ($512 \times 512$, cam
     $1$ & Frontal ($+Z$) & $134{,}722$ & $109{,}222$ & $88{,}155$ & $61{,}775$ & $99{,}424$ & $93{,}977$ \\ \hline
     $2$ & Trasera ($-Z$) & $2{,}534$ & $17{,}235$ & $99{,}778$ & $14{,}189$ & $17{,}827$ & $94{,}461$ \\ \hline
     $4$ & Laterales ($\pm X$) & $0{,}684$ & $3{,}189$ & $99{,}971$ & $12{,}749$ & $6{,}487$ & $94{,}766$ \\ \hline
-    $6$ & Polares ($\pm Y$) & $0{,}505$ & $1{,}609$ & $99{,}987$ & $12{,}634$ & $5{,}452$ & $94{,}823$ \\ \hline
+    $6$ & Superior e inferior ($\pm Y$) & $0{,}505$ & $1{,}609$ & $99{,}987$ & $12{,}634$ & $5{,}452$ & $94{,}823$ \\ \hline
     $8$ & Diagonales sup. & $0{,}484$ & $1{,}577$ & $99{,}988$ & $12{,}659$ & $5{,}411$ & $94{,}827$ \\ \hline
     $12$ & Diagonales inf. & $0{,}481$ & $1{,}529$ & $99{,}988$ & $12{,}668$ & $5{,}365$ & $94{,}830$ \\ \hline
   \end{tabularx}
@@ -323,7 +323,7 @@ Con una sola vista a $128^3$, la lámina fina redujo el MAE global de $134{,}722
 
 \subsubsection{Coste por fotograma del volumen dinámico local en Crytek Sponza}
 
-En la escena~6 (\texttt{Sponza Atrium}, $960\times 540$, volumen estático de $128^3$ y volumen dinámico local de $W=3{,}0\ \text{m}$), se midió el desglose asíncrono por etapas (\texttt{GL\_TIMESTAMP}) durante $30$ fotogramas animados tras $10$ de calentamiento (Tabla~\ref{tab:res_dinamico} y Figura~\ref{fig:pec4_dynamic_sponza_stages}). Tras cada serie se consultó a OpenGL el formato de la textura de salida. Se verificó el uso de \texttt{GL\_R16F} en las doce configuraciones. A $128^3$ la salida ocupa $4\ \text{MiB}$, que se contabilizan por separado de la memoria temporal.
+En la escena~6 (\texttt{Sponza Atrium}, $960\times 540$, volumen estático de $128^3$ y volumen dinámico local de $W=3{,}0\ \text{m}$), se midió el desglose asíncrono por etapas (\texttt{GL\_TIMESTAMP}) durante $30$ fotogramas animados tras $10$ de \textit{warm-up} (Tabla~\ref{tab:res_dinamico} y Figura~\ref{fig:pec4_dynamic_sponza_stages}). Tras cada serie se consultó a OpenGL el formato de la textura de salida. Se verificó el uso de \texttt{GL\_R16F} en las doce configuraciones. A $128^3$ la salida ocupa $4\ \text{MiB}$, que se contabilizan por separado de la memoria temporal.
 
 \begin{table}[htbp]
   \centering
@@ -356,7 +356,7 @@ En la escena~6 (\texttt{Sponza Atrium}, $960\times 540$, volumen estático de $1
   \label{fig:pec4_dynamic_sponza_stages}
 \end{figure}
 
-En \texttt{MovingMesh}, la mediana de actualización a $48^3$ fue de $0{,}281\ \text{ms}$, un $1{,}68$\,\% del presupuesto de $16{,}67\ \text{ms}$ por fotograma. A $64^3$, $96^3$ y $128^3$ se midieron $0{,}515$, $2{,}541$ y $8{,}267\ \text{ms}$, respectivamente. En las dos resoluciones superiores, la mediana de propagación superó el $80$\,\% de la mediana de actualización. A $128^3$, la resolución de semillas requirió $0{,}604\ \text{ms}$ en \texttt{StretchingBox} y $0{,}540\ \text{ms}$ en \texttt{MovingMesh}, ya que ambos modos comparan el historial persistente de semillas.
+En \texttt{MovingMesh}, la mediana de actualización a $48^3$ fue de $0{,}281\ \text{ms}$, un $1{,}68$\,\% del \textit{frame budget} de $16{,}67\ \text{ms}$ por fotograma. A $64^3$, $96^3$ y $128^3$ se midieron $0{,}515$, $2{,}541$ y $8{,}267\ \text{ms}$, respectivamente. En las dos resoluciones superiores, la mediana de propagación superó el $80$\,\% de la mediana de actualización. A $128^3$, la recuperación de semillas requirió $0{,}604\ \text{ms}$ en \texttt{StretchingBox} y $0{,}540\ \text{ms}$ en \texttt{MovingMesh}, ya que ambos modos comparan el historial persistente de semillas.
 
 La serie de la Tabla~\ref{tab:res_dinamico} termina antes del primer giro. Para medir la reutilización del campo a $48^3$, se contaron por separado las invocaciones de cómputo en Sponza con cámara fija a $960\times540$ y pasos de $1/60\ \text{s}$. Se comparó cada fotograma con una captura inicial y su repetición idéntica. La diferencia de $884\,736$ invocaciones corresponde a siete pasadas de propagación y una final sobre $48^3$ vóxeles. En dos ciclos consecutivos de $754$ fotogramas se omitieron esas ocho pasadas en $191$ ($25{,}3$\,\%) y $678$ ($89{,}9$\,\%) fotogramas, respectivamente, porque la siembra en vecindad de $2\times2\times2$ actualiza más vóxeles de borde durante el giro antes de estabilizarse. Se mantuvo la comprobación de semillas. Estas proporciones dependen de la trayectoria y no representan una reducción equivalente del tiempo de GPU.
 
@@ -367,7 +367,7 @@ En una prueba independiente se aisló Suzanne del atrio y se comparó la máscar
 
 \subsubsection{Rendimiento interactivo del visor (\texorpdfstring{$960\times 540$}{960x540})}
 
-La Tabla~\ref{tab:res_viewer} y la Figura~\ref{fig:pec4_viewer_and_lighting}(a) muestran los tiempos medianos de GPU del visor a $960\times 540$ ($1\ \text{SPP}$, $2$ rebotes, SVGF con $2$ iteraciones \textit{à trous}, ruido azul STBN y FXAA, $40$ fotogramas medidos tras $10$ de calentamiento).
+La Tabla~\ref{tab:res_viewer} y la Figura~\ref{fig:pec4_viewer_and_lighting}(a) muestran los tiempos medianos de GPU del visor a $960\times 540$ ($1\ \text{SPP}$, $2$ rebotes, SVGF con $2$ iteraciones \textit{à trous}, ruido azul STBN y FXAA, $40$ fotogramas medidos tras $10$ de \textit{warm-up}).
 
 \begin{table}[htbp]
   \centering
@@ -394,11 +394,11 @@ La Tabla~\ref{tab:res_viewer} y la Figura~\ref{fig:pec4_viewer_and_lighting}(a) 
 
 En todas las configuraciones de la Tabla~\ref{tab:res_viewer} se obtuvo un tiempo de GPU inferior a $16{,}67\ \text{ms}$. En Sponza con mallas PBR y un volumen dinámico de $48^3$, se midieron $5{,}08\ \text{ms}$ con el volumen estático predeterminado de $128^3$ y $5{,}24\ \text{ms}$ a $256^3$. El total se calcula sumando las medianas de renderizado y actualización dinámica. Los FPS equivalentes se deducen de ese total y excluyen el tiempo de CPU y la sincronización de pantalla.
 
-\subsubsection{Comparación controlada de iluminación (256 SPP emparejadas)}
+\subsubsection{Comparación controlada de iluminación (256 SPP con la misma secuencia de muestreo)}
 
 En cada escena se mantuvo el mismo factor de avance dentro del volumen ($0{,}85$) para \texttt{ExactBaseline} y los métodos JFA. Se verificó el valor del parámetro en OpenGL al inicio de cada serie. La longitud de cada paso depende de la distancia muestreada. Se promediaron $256$ fotogramas RGB lineales sin filtrar ($480\times 270$, dos rebotes, sin FXAA ni suavizado de cámara). Se usó la misma secuencia pseudoaleatoria (semilla $42$) para reducir la variabilidad de la diferencia entre imágenes.
 
-Se calcularon el RMSE y el $\text{PSNR}_1$ (pico unitario, en dB) sobre la unión de las máscaras de superficie. Se adaptó el índice de similitud estructural (SSIM) de Wang et al.~\cite{wang2004} a bloques de luminancia de $8\times 8$ píxeles sin solapamiento. Se limitó la luminancia al intervalo $[0,1]$ y se incluyó el fondo. Se omitieron las seis filas que no formaban bloques completos. La Tabla~\ref{tab:res_lighting} y las Figuras~\ref{fig:pec4_viewer_and_lighting}(b) y~\ref{fig:pec4_lighting_visual_grid} recogen los resultados.
+Se calcularon el RMSE y el $\text{PSNR}_1$ (con señal máxima igual a $1$, en dB) sobre la unión de las máscaras de superficie. Se adaptó el índice de similitud estructural (SSIM) de Wang et al.~\cite{wang2004} a bloques de luminancia de $8\times 8$ píxeles sin solapamiento. Se limitó la luminancia al intervalo $[0,1]$ y se incluyó el fondo. Se omitieron las seis filas que no formaban bloques completos. La Tabla~\ref{tab:res_lighting} y las Figuras~\ref{fig:pec4_viewer_and_lighting}(b) y~\ref{fig:pec4_lighting_visual_grid} recogen los resultados.
 
 \begin{table}[htbp]
   \centering
@@ -435,14 +435,14 @@ Se calcularon el RMSE y el $\text{PSNR}_1$ (pico unitario, en dB) sobre la unió
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{docs/assets/pec4_viewer_and_lighting.png}
-  \caption{En (a) se muestra la suma de las medianas de tiempo de GPU por etapa a $960\times 540$ en el visor. En (b) se compara el RMSE en RGB lineal frente a \texttt{ExactBaseline} a igual resolución con $256$ muestras emparejadas por píxel y factor de avance común de $0{,}85$.}
+  \caption{En (a) se muestra la suma de las medianas de tiempo de GPU por etapa a $960\times 540$ en el visor. En (b) se compara el RMSE en RGB lineal frente a \texttt{ExactBaseline} a igual resolución con $256$ muestras por píxel, la misma secuencia de muestreo y factor de avance común de $0{,}85$.}
   \label{fig:pec4_viewer_and_lighting}
 \end{figure}
 
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{docs/assets/pec4_lighting_visual_grid.png}
-  \caption{Iluminación en las tres escenas con Suzanne a $128^3$ y $256$ muestras emparejadas por píxel. Para facilitar la comparación espacial se amplifican $5\times$ las diferencias respecto a \texttt{ExactBaseline}.}
+  \caption{Iluminación en las tres escenas con Suzanne a $128^3$ y $256$ muestras por píxel con la misma secuencia de muestreo. Para facilitar la comparación espacial se amplifican $5\times$ las diferencias respecto a \texttt{ExactBaseline}.}
   \label{fig:pec4_lighting_visual_grid}
 \end{figure}
 
@@ -455,6 +455,15 @@ En Sponza (Figura~\ref{fig:pec4_sponza_lighting_grid}) se comparó cada modo de 
   \includegraphics[width=\textwidth]{docs/assets/pec4_sponza_lighting_grid.png}
   \caption{Efecto de la resolución del volumen estático sin signo en Sponza con $256$ muestras por píxel. Se muestra la visibilidad primaria por rasterización PBR en la fila superior y por trazado sobre el volumen en la inferior.}
   \label{fig:pec4_sponza_lighting_grid}
+\end{figure}
+
+La Figura~\ref{fig:pec4_sponza_gbuffer_broken} evidencia de forma directa el fracaso de la captura ortográfica de seis vistas en interiores cerrados. Al sustituir \texttt{JfaVoxelShell} por \texttt{JfaGBufferSplat} a $128^3$ en el volumen estático sin signo de Sponza, el trazado primario sobre el campo pierde por completo las columnatas, los arcos y las galerías del atrio, dejando únicamente una envolvente hueca con fragmentos aislados del suelo. En el modo \texttt{PBR + SDF}, aunque la rasterización preserva la geometría visible, la ausencia de estructura interior en el campo degrada la oclusión y la iluminación indirecta en el lateral derecho y en el suelo.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=\textwidth]{docs/assets/pec4_sponza_gbuffer_broken.png}
+  \caption[Comparación visual en Sponza entre \texttt{JfaVoxelShell} y \texttt{JfaGBufferSplat} a $128^3$.]{Interior de Crytek Sponza a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$, sin signo) comparando \texttt{JfaVoxelShell} (izquierda) y el atlas ortográfico de seis vistas \texttt{JfaGBufferSplat} (derecha). En la fila superior (\textit{SDF only}) la geometría interior queda muy degradada y hueca con \texttt{JfaGBufferSplat}; la malla roja corresponde al volumen dinámico local de Suzanne.}
+  \label{fig:pec4_sponza_gbuffer_broken}
 \end{figure}
 
 \subsection{Discusión crítica, contraste de hipótesis y limitaciones}
@@ -471,17 +480,17 @@ La Tabla~\ref{tab:res_hipotesis} sintetiza el contraste formal de las tres hipó
     \hline
     \rowcolor{tablegray} Hip. & \textbf{Veredicto} & \textbf{Evidencia experimental principal y matices} \\ \hline
     H1 & \textbf{Respaldada} & En la matriz a $128^3$, \texttt{JfaVoxelShell} aceleró la generación en GPU $18{,}12\times$ en Suzanne y $473{,}36\times$ en Sponza con signo. En el barrido de icoesferas a $128^3$, la ventaja cambió de método entre $80$ y $320$ triángulos. En ese barrido, la propagación de \texttt{JfaVoxelShell} se mantuvo entre $6{,}23$ y $6{,}60\ \text{ms}$. El coste de la siembra varió con la geometría. \\ \hline
-    H2 & \textbf{Apoyo parcial} & En las 19 configuraciones con referencia, \texttt{JfaVoxelShell} ($\text{JFA}+1$, \texttt{GL\_R32F}) obtuvo un MAE inferior a $0{,}023\,\Delta x$ y un RMSE inferior a $0{,}379\,\Delta x$, con mayor reserva temporal. En Sponza sin signo a $128^3$, el atlas superó un vóxel de RMSE pese a un MAE inferior a un vóxel. \\ \hline
-    H3 & \textbf{Apoyo parcial} & Con paso relativo común, el SSIM de \texttt{JfaVoxelShell} a $128^3$ superó $0{,}9998$ en las tres escenas con Suzanne frente a la referencia de igual resolución. Se evaluó el RGB compuesto. No se aislaron la iluminación indirecta ni la oclusión ambiental, ni se estableció un umbral de percepción. En Sponza se compararon resoluciones y formatos. \\ \hline
+    H2 & \textbf{Apoyo parcial} & En las 19 configuraciones con referencia, \texttt{JfaVoxelShell} ($\text{JFA}+1$, \texttt{GL\_R32F}) obtuvo un MAE inferior a $0{,}023\,\Delta x$ y un RMSE inferior a $0{,}379\,\Delta x$, con mayor reserva de memoria temporal. En Sponza sin signo a $128^3$, el atlas ortográfico superó un vóxel de RMSE pese a un MAE inferior a un vóxel y dejó la geometría interior del atrio muy degradada (Figura~\ref{fig:pec4_sponza_gbuffer_broken}). \\ \hline
+    H3 & \textbf{Apoyo parcial} & Con factor de avance común, el SSIM de \texttt{JfaVoxelShell} a $128^3$ superó $0{,}9998$ en las tres escenas con Suzanne frente a la referencia de igual resolución. Se evaluó la imagen RGB compuesta. No se aislaron la iluminación indirecta ni la oclusión ambiental, ni se estableció un umbral de percepción visual. En Sponza se compararon resoluciones y formatos. \\ \hline
   \end{tabularx}
 \end{table}
 
 Se identificaron seis limitaciones que condicionan la interpretación y la aplicación de los resultados.
 \begin{enumerate}
   \item \textbf{Distribución del trabajo en \texttt{JfaVoxelShell}.} Los triángulos extensos requieren recorrer muchos vóxeles por hilo. En el cubo de doce triángulos la siembra requirió $24{,}87\ \text{ms}$ a $128^3$. En Sponza podría influir además la contención en \texttt{imageAtomicMin}, cuyo coste no se aisló.
-  \item \textbf{Límite duro de triángulos.} El empaquetado atómico de 32 bits en \texttt{JfaVoxelShell} reserva $20$ bits para el índice de triángulo, limitando la entrada a $2^{20}-1 = 1\,048\,575$ triángulos por volumen; la captura desde G-Buffer carece de este límite al indexar píxeles.
+  \item \textbf{Límite máximo fijo de triángulos.} En \texttt{JfaVoxelShell}, el empaquetado atómico de 32 bits reserva $20$ bits para el índice de triángulo, limitando la entrada a $2^{20}-1 = 1\,048\,575$ triángulos por volumen; la captura desde G-Buffer carece de este límite al indexar píxeles.
   \item \textbf{Reserva de VRAM temporal.} A razón de $104\ \text{B/vóxel}$ en \texttt{ensureJfaVolumes}, se reservan $1{,}625\ \text{GiB}$ en texturas auxiliares a $256^3$. Extrapolando la misma distribución a $512^3$ se requerirían $13\ \text{GiB}$ solo para estas texturas.
-  \item \textbf{Visibilidad y materiales.} La captura desde el G-Buffer omite superficies que permanecen ocultas en todas las vistas. Para reproducir deformaciones o recortes alfa se deben aplicar en la captura las transformaciones y pruebas del material. En la ruta ortográfica actual se desactiva \texttt{u\_useSurface}, por lo que se omite la prueba de alfa del material.
+  \item \textbf{Visibilidad y materiales.} La captura desde el G-Buffer omite superficies que permanecen ocultas en todas las vistas. En recintos arquitectónicos complejos como Crytek Sponza, el atlas ortográfico de seis vistas produce una geometría interior muy degradada e inutilizable para trazado volumétrico o iluminación indirecta (Figura~\ref{fig:pec4_sponza_gbuffer_broken}). Para reproducir deformaciones o recortes alfa se deben aplicar en la captura las transformaciones y pruebas del material. En la implementación actual de la captura ortográfica se desactiva \texttt{u\_useSurface}, por lo que se omite el \textit{alpha test} del material.
   \item \textbf{Interpretación del signo.} En Sponza a $128^3$ se obtuvo un $99{,}411$\,\% de coincidencia con la referencia mediante \texttt{JfaVoxelShell} y un $90{,}146$\,\% mediante el atlas. Entre ambos métodos cambian tanto las semillas como el criterio de signo. Para aislar la contribución de la votación axial habría que mantener las mismas semillas. Además, en el barrido axial se excluyen los triángulos marcados por su material, mientras que en la referencia se incluyen todos los triángulos válidos.
-  \item \textbf{Alcance de los tiempos.} Se utilizó una sola GPU sin fijar sus frecuencias. El calentamiento y la mediana de las repeticiones reducen la influencia de algunas variaciones. Para las referencias particionadas se dispone de una sola ejecución completa por configuración.
+  \item \textbf{Limitaciones en la medición de tiempos.} Se utilizó una sola GPU sin fijar sus frecuencias de reloj (DVFS). El \textit{warm-up} y la mediana de las repeticiones reducen la influencia de algunas variaciones. Para las referencias particionadas se dispone de una sola ejecución completa por configuración.
 \end{enumerate}

@@ -121,7 +121,7 @@ def plot_scaling_triangles(scaling: list[dict[str, Any]], out_dir: Path) -> None
         if r["exact_total_ms"] is not None:
             ax1.scatter([r["triangles"]], [r["exact_total_ms"]], marker="P", s=70, color=C_EXACT, zorder=6)
             ax1.annotate("Sponza (unsigned)", (r["triangles"], r["exact_total_ms"]),
-                         textcoords="offset points", xytext=(-68, -16), fontsize=7.2, color=C_EXACT)
+                         textcoords="offset points", xytext=(20, -28), ha="right", fontsize=7.2, color=C_EXACT)
 
     res = scaling[0]["resolution"]
     ax1.set_xscale("log")
