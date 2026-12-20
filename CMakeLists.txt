@@ -113,6 +113,39 @@ if(DEPLOY_STANDALONE)
     )
 endif()
 
+option(TFM_BUILD_TRAILER "Build the programmatic OpenGL trailer generator" OFF)
+if(TFM_BUILD_TRAILER)
+    set(TRAILER_RENDER_SOURCES ${SOURCES})
+    list(REMOVE_ITEM TRAILER_RENDER_SOURCES src/main.cpp)
+    add_executable(tfm_trailer
+        tools/trailer/main.cpp
+        tools/trailer/TrailerCompositor.cpp
+        tools/trailer/TrailerOverlay.cpp
+        tools/trailer/TrailerTimeline.cpp
+        ${TRAILER_RENDER_SOURCES}
+    )
+    target_include_directories(tfm_trailer PRIVATE
+        $<TARGET_PROPERTY:tfm_pathtracer,INCLUDE_DIRECTORIES>
+        tools/trailer
+    )
+    target_compile_definitions(tfm_trailer PRIVATE
+        $<TARGET_PROPERTY:tfm_pathtracer,COMPILE_DEFINITIONS>
+        PROJECT_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}"
+    )
+    target_link_libraries(tfm_trailer PRIVATE
+        SDL3::SDL3
+        glad
+        imgui
+        OpenGL::GL
+    )
+    if(UNIX AND NOT APPLE)
+        target_link_libraries(tfm_trailer PRIVATE
+            dl
+            pthread
+        )
+    endif()
+endif()
+
 option(TFM_BUILD_BENCHMARKS "Build the lighting quality benchmark" OFF)
 if(TFM_BUILD_BENCHMARKS)
     set(BENCHMARK_RENDER_SOURCES ${SOURCES})

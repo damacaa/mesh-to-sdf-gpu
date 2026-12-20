@@ -167,6 +167,7 @@ namespace renderer
 
 		Config& getConfig() { return m_config; }
 		const Config& getConfig() const { return m_config; }
+		const Texture& getOutputTexture() const { return m_outputTexture; }
 		int getFrameCounter() const { return m_frameCounter; }
 		Shader& getSdfShader() { return m_sdfShader; }
 
