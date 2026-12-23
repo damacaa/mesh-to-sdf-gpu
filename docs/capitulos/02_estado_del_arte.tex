@@ -62,7 +62,7 @@ A partir de este punto crítico, se discriminan los casos geométricos:
 
 \subsubsection{Paralelización masiva en GPU mediante \textit{compute shaders}}
 
-Para generar un volumen de distancias sobre una cuadrícula regular de $V^3$ vóxeles inscrita en una \textit{bounding box} alineada con los ejes (\textit{Axis-Aligned Bounding Box}, AABB), el método directo o de fuerza bruta asigna un hilo de ejecución independiente a cada vóxel $(i, j, k)$. La posición tridimensional del centro del vóxel en espacio de mundo se calcula como:
+Para generar un volumen de distancias sobre una cuadrícula regular de $V^3$ vóxeles inscrita en una caja delimitadora alineada con los ejes (\textit{Axis-Aligned Bounding Box}, AABB), el método directo o de fuerza bruta asigna un hilo de ejecución independiente a cada vóxel $(i, j, k)$. La posición tridimensional del centro del vóxel en espacio de mundo se calcula como:
 
 \begin{equation}
   p_{ijk} = \text{AABB}_{\min} + \left( \frac{(i, j, k) + 0.5}{V} \right) \odot (\text{AABB}_{\max} - \text{AABB}_{\min})
@@ -102,7 +102,7 @@ Para discernir la pertenencia interior/exterior sobre la cuadrícula volumétric
   \begin{equation}
     w(p) = \frac{1}{4\pi} \sum_{m=1}^{N_{\text{tris}}} \Omega_m(p)
   \end{equation}
-  donde $\Omega_m(p)$ representa el ángulo sólido con signo subtendido por el triángulo $m$ visto desde $p$. En una superficie cerrada simple y orientada de forma coherente, $|w(p)|=1$ en el interior y $w(p)=0$ en el exterior. En presencia de bordes abiertos pueden obtenerse valores intermedios. El criterio $|w(p)| \ge 0{,}5$ permite asignar un signo en esos casos, aunque la superficie no delimite un interior único. La evaluación directa en una rejilla de $V^3$ vóxeles tiene una complejidad de $\mathcal{O}(V^3 \cdot N_{\text{tris}})$.
+  donde $\Omega_m(p)$ representa el ángulo sólido con signo subtendido por el triángulo $m$ visto desde $p$. En una superficie cerrada simple y orientada de forma coherente, $|w(p)|=1$ en el interior y $w(p)=0$ en el exterior. En presencia de bordes abiertos pueden obtenerse valores intermedios. El criterio $|w(p)| \ge 0{,}5$ permite asignar un signo en esos casos, aunque la superficie no delimite un interior único. La evaluación directa en una cuadrícula de $V^3$ vóxeles tiene una complejidad de $\mathcal{O}(V^3 \cdot N_{\text{tris}})$.
 \end{itemize}
 
 \subsection{Propagación espacial mediante Jump Flooding Algorithm (JFA) en 3D}
@@ -114,7 +114,7 @@ El algoritmo \textit{Jump Flooding Algorithm} (JFA), formulado por Rong y Tan \c
 La adaptación de JFA a un volumen tridimensional se estructura en tres etapas secuenciales de procesamiento en GPU:
 
 \begin{enumerate}
-  \item \textbf{Extracción e inicialización de semillas (\textit{Seed Initialization}).} Se analiza la superficie de la malla poligonal sobre la cuadrícula tridimensional mediante rasterización volumétrica conservativa o mediante voxelización superficial directa en \textit{compute shaders}. Para cada vóxel que contenga o interseque un elemento de superficie, se registra su posición espacial tridimensional en una textura volumétrica de semillas (\texttt{GL\_RGBA32F} o \texttt{GL\_RGBA16F}). Los vóxeles vacíos que no cortan la superficie se inicializan con un valor nulo o un valor centinela (\textit{sentinel value}) fuera del rango de coordenadas (por ejemplo, $(-1, -1, -1)$).
+  \item \textbf{Extracción e inicialización de semillas (\textit{Seed Initialization}).} Se analiza la superficie de la malla poligonal sobre la cuadrícula tridimensional mediante rasterización volumétrica conservativa o mediante voxelización de capa superficial directa en \textit{compute shaders}. Para cada vóxel que contenga o interseque un elemento de superficie, se registra su posición espacial tridimensional en una textura volumétrica de semillas (\texttt{GL\_RGBA32F} o \texttt{GL\_RGBA16F}). Los vóxeles vacíos que no cortan la superficie se inicializan con un valor nulo o un valor centinela (\textit{sentinel value}) fuera del rango de coordenadas (por ejemplo, $(-1, -1, -1)$).
   \item \textbf{Pasadas iterativas de salto (\textit{Jump Passes}).} Para una resolución cúbica de lado $V$ (donde $V$ es una potencia de dos, tal como 64, 128 o 256), el algoritmo ejecuta $M = \log_2 V$ pasadas sucesivas. En cada iteración $s \in \{0, 1, \dots, M-1\}$, se define una longitud de paso o salto $k$ que se reduce a la mitad en cada paso:
   \begin{equation}
     k = \frac{V}{2^{s+1}} \in \left\{ \frac{V}{2}, \frac{V}{4}, \dots, 2, 1 \right\}
@@ -124,7 +124,7 @@ La adaptación de JFA a un volumen tridimensional se estructura en tres etapas s
     \mathcal{N}_k(p) = \left\{ p + k \cdot (\delta_x, \delta_y, \delta_z) \mid \delta_x, \delta_y, \delta_z \in \{-1, 0, 1\} \right\}
   \end{equation}
   Para cada vecino $q \in \mathcal{N}_k(p)$ dentro de los límites del volumen, si $q$ almacena una semilla válida $S(q)$, se evalúa la distancia euclídea $\|p - S(q)\|$. El hilo actual selecciona la semilla $S^*$ que minimice la distancia euclídea al punto $p$ y la escribe en la textura de salida. La sincronización se garantiza mediante un esquema de doble \textit{buffer} (\textit{ping-pong}), alternando las texturas de lectura y escritura entre pasadas.
-  \item \textbf{Cálculo de distancia final y asignación de signo.} Tras concluir la pasada final con longitud de salto unitaria ($k=1$), cada vóxel $p$ dispone de las coordenadas de la semilla superficial más cercana que ha logrado propagarse hasta su posición. En una pasada de finalización, se computa la distancia euclídea $\|p - S^*(p)\| \cdot \Delta x_{\text{vóxel}}$ y se le asocia el signo correspondiente obtenido del módulo de determinación topológica, almacenando la distancia final en una textura escalar volumétrica (\texttt{GL\_R32F} o \texttt{GL\_R16F}).
+  \item \textbf{Cálculo de distancia final y asignación de signo.} Tras concluir la pasada final con longitud de salto unitaria ($k=1$), cada vóxel $p$ dispone de las coordenadas de la semilla superficial más cercana que ha logrado propagarse hasta su posición. En una pasada de finalización, se computa la distancia euclídea $\|p - S^*(p)\| \cdot \Delta x$ (donde $\Delta x = W/V$ es el tamaño de vóxel) y se le asocia el signo correspondiente obtenido del módulo de determinación topológica, almacenando la distancia final en una textura escalar volumétrica (\texttt{GL\_R32F} o \texttt{GL\_R16F}).
 \end{enumerate}
 
 \subsubsection{Análisis de errores de aproximación y variantes \texorpdfstring{($\text{JFA}+1$, $1+\text{JFA}$)}{(JFA+1, 1+JFA)}}
@@ -173,5 +173,5 @@ A partir de este análisis se formulan las siguientes hipótesis de trabajo que 
 \begin{itemize}
   \item \textbf{H1 (Escalabilidad temporal).} Para las mallas de mayor complejidad del barrido se espera un tiempo de generación en GPU menor con captura superficial y JFA 3D que con el cálculo exhaustivo punto-triángulo. A resolución fija se espera que el tiempo de propagación varíe poco al aumentar el número de triángulos.
   \item \textbf{H2 (Compromiso entre precisión y consumo de memoria).} Se espera que el MAE y el RMSE calculados sobre el volumen sean inferiores al tamaño de un vóxel en las configuraciones evaluadas. Se espera un mayor uso de memoria temporal durante la generación con JFA 3D debido a las texturas auxiliares del esquema \textit{ping-pong}.
-  \item \textbf{H3 (Viabilidad en consultas espaciales de iluminación).} Para resoluciones volumétricas medias y altas ($128^3$ y $256^3$), las desviaciones de distancia introducidas por JFA 3D no degradarán de forma crítica la iluminación indirecta difusa de un rebote ni la oclusión ambiental al combinarse con un \textit{surface bias} adaptado al tamaño de vóxel, concentrándose las diferencias visuales perceptibles en las penumbras de contacto y en las cavidades geométricas finas.
+  \item \textbf{H3 (Viabilidad en consultas espaciales de iluminación).} Para resoluciones volumétricas medias y altas ($128^3$ y $256^3$), las desviaciones de distancia introducidas por JFA 3D no degradarán de forma crítica la iluminación indirecta difusa de un rebote ni la oclusión ambiental al combinarse con un desplazamiento respecto a la superficie (\textit{surface bias}) adaptado al tamaño de vóxel, concentrándose las diferencias visuales perceptibles en las penumbras de contacto y en las cavidades geométricas finas.
 \end{itemize}

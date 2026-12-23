@@ -23,9 +23,8 @@
 Se evalúa la generación en GPU de campos de distancia con signo (\textit{Signed Distance Fields}, SDF) a partir de mallas poligonales mediante OpenGL~4.6, sin extensiones de trazado de rayos por hardware.\par\vspace{1mm}
 Como referencia se calcula la distancia mínima a los triángulos y se determina el signo mediante ángulos sólidos. Se compara esta referencia con el algoritmo \textit{Jump Flooding} tridimensional (JFA) mediante tres formas de captura de la superficie. Se emplean la voxelización de triángulos (\texttt{JfaVoxelShell}), un atlas ortográfico de seis vistas y el G-Buffer de cámara con acumulación temporal. En mallas abiertas como Suzanne se mide la coincidencia del signo con la referencia.\par\vspace{1mm}
 En una AMD Radeon RX~9060~XT a $128^3$, con $\text{JFA}+1$ y \texttt{GL\_R32F}, se aceleró la generación con \texttt{JfaVoxelShell} $18{,}12\times$ en Suzanne y $473{,}36\times$ en Sponza con signo. En las 19 configuraciones con referencia de $32^3$ a $256^3$ se obtuvo un error absoluto medio inferior a $0{,}023$ vóxeles. La reserva de memoria temporal alcanzó $1{,}65\ \text{GiB}$ a $256^3$. Con el mismo factor de avance a $128^3$, el índice de similitud estructural (SSIM) superó $0{,}9998$ en las tres escenas con Suzanne frente a la referencia de igual resolución. En Sponza se compararon resoluciones y formatos del mismo generador. La actualización desde cámara del volumen local de \texttt{MovingMesh} a $48^3$ en \texttt{GL\_R16F} requirió $0{,}281\ \text{ms}$ de mediana antes del primer giro.\par\vspace{1mm}
-% TODO PEC 4: sustituir el enlace del vídeo por el definitivo tras publicarlo.
 \href{https://github.com/damacaa/mesh-to-sdf-gpu}{Repositorio del proyecto (GitHub)}\quad
-\href{https://youtu.be/yDKmrpNbd4w}{Vídeo de demostración (PEC 3)}
+\href{https://youtu.be/Lnx6RxSbNEI}{Tráiler del proyecto (PEC 4)}
 }
 
 % Abstract en inglés (cumple ASD-STE100)
