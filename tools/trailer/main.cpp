@@ -39,6 +39,7 @@ namespace
 		float renderScale = 1.0f;
 		std::string musicCredit;
 		std::string dumpKeyframesDir;
+		std::string exportBackgroundPath;
 		std::string cueSheetPath;
 		bool noVideo = false;
 	};
@@ -66,6 +67,7 @@ namespace
 			<< "  --render-scale <float>    3D pipeline scale relative to output (default: 1.0)\n"
 			<< "  --music-credit <text>     Optional attribution line for post-production music\n"
 			<< "  --dump-keyframes <dir>    Save verification PNGs for every shot\n"
+			<< "  --export-background <p>   Save a clean procedural SDF background PNG\n"
 			<< "  --no-video                Skip FFmpeg video encoding\n"
 			<< "  --preview                 Shorthand: 1280x720, 30 fps, render-scale 0.75\n"
 			<< "  --cue-sheet <path>        Write a 120 BPM Markdown cue sheet\n";
@@ -94,6 +96,7 @@ namespace
 			else if (arg == "--render-scale") opt.renderScale = std::stof(next("--render-scale"));
 			else if (arg == "--music-credit") opt.musicCredit = next("--music-credit");
 			else if (arg == "--dump-keyframes") opt.dumpKeyframesDir = next("--dump-keyframes");
+			else if (arg == "--export-background") opt.exportBackgroundPath = next("--export-background");
 			else if (arg == "--cue-sheet") opt.cueSheetPath = next("--cue-sheet");
 			else if (arg == "--no-video") opt.noVideo = true;
 			else if (arg == "--preview")
@@ -219,6 +222,22 @@ int main(int argc, char* argv[])
 		const int renderH = std::max(90, static_cast<int>(std::round(opt.height * opt.renderScale / 2.0f)) * 2);
 
 		trailer::TrailerCompositor compositor(opt.width, opt.height, shadersRoot);
+
+		if (!opt.exportBackgroundPath.empty())
+		{
+			const std::filesystem::path p(opt.exportBackgroundPath);
+			if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
+			trailer::CompositeParams comp{};
+			comp.mode = 0;
+			comp.time = static_cast<float>(opt.startSec > 0.0 ? opt.startSec : 2.0);
+			comp.fade = 1.0f;
+			comp.vignette = 0.14f;
+			comp.zoom = 1.0f;
+			compositor.renderComposite(comp, nullptr, nullptr);
+			compositor.savePng(opt.exportBackgroundPath);
+			std::cout << "[Trailer] Saved background: " << opt.exportBackgroundPath << std::endl;
+		}
+
 		trailer::TrailerOverlay overlay(opt.width, opt.height);
 		trailer::TrailerTimeline timeline(
 			opt.width, opt.height, renderW, renderH, opt.fps,
