@@ -58,33 +58,33 @@ El visor inicial se utilizó para comprobar el trazado a una muestra por píxel 
     histbox/.style={basebox, fill=uoccyan!10, dashed, text width=32mm},
     arr/.style={->, >=Latex, line width=0.8pt}
   ]
-    % Inputs
-    \node[inputbox] (inputA) {Analytic SDF primitives};
-    \node[inputbox, right=14mm of inputA] (inputB) {3D SDF test texture};
+    % Entradas
+    \node[inputbox] (inputA) {Primitivas SDF analíticas};
+    \node[inputbox, right=14mm of inputA] (inputB) {Textura SDF 3D de prueba};
 
-    % Center coordinate
+    % Coordenada central
     \coordinate (inMid) at ($(inputA.south)!0.5!(inputB.south)$);
 
-    % Pass 1
-    \node[passbox, below=9mm of inMid] (pass1) {\textbf{SDF path tracing}\\Sphere tracing at one sample per pixel};
+    % Pase 1
+    \node[passbox, below=9mm of inMid] (pass1) {\textbf{\textit{Path tracing} SDF}\\\textit{Sphere tracing} a una muestra por píxel};
 
     % MRT
-    \node[mrtbox, below=7mm of pass1] (mrt) {\textbf{Primary render targets}\\Demodulated lighting, normals, positions, and albedo};
+    \node[mrtbox, below=7mm of pass1] (mrt) {\textbf{Destinos de renderizado primarios}\\Irradiancia demodulada, normales,\\posiciones y albedo};
 
-    % Pass 2A
-    \node[passbox, below=7mm of mrt] (pass2a) {\textbf{Temporal SVGF}\\Reprojection and luminance moments};
-    \node[histbox, right=10mm of pass2a] (hist) {Frame history $t-1$};
+    % Pase 2A
+    \node[passbox, below=7mm of mrt] (pass2a) {\textbf{SVGF temporal}\\Reproyección y momentos de luminancia};
+    \node[histbox, right=10mm of pass2a] (hist) {Historial del fotograma $t-1$};
 
-    % Pass 2B
-    \node[passbox, below=7mm of pass2a] (pass2b) {\textbf{Spatial SVGF}\\À trous filtering with steps of $2^i$};
+    % Pase 2B
+    \node[passbox, below=7mm of pass2a] (pass2b) {\textbf{SVGF espacial}\\Filtrado \textit{à trous} con saltos de $2^i$};
 
-    % Pass 3
-    \node[passbox, below=7mm of pass2b] (pass3) {\textbf{Final pass}\\Albedo remodulation and sRGB conversion};
+    % Pase 3
+    \node[passbox, below=7mm of pass2b] (pass3) {\textbf{Pase final}\\Remodulación del albedo\\y conversión a sRGB};
 
-    % Output
-    \node[outbox, below=7mm of pass3] (output) {\textbf{Screen or output framebuffer}};
+    % Salida
+    \node[outbox, below=7mm of pass3] (output) {\textbf{Pantalla o \textit{framebuffer} de salida}};
 
-    % Arrows
+    % Flechas
     \draw[arr] (inputA.south) |- ++(0,-3mm) -| (pass1.north);
     \draw[arr] (inputB.south) |- ++(0,-3mm) -| (pass1.north);
     \draw[arr] (pass1) -- (mrt);

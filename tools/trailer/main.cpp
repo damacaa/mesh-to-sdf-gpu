@@ -31,7 +31,6 @@ namespace
 		int width = 1920;
 		int height = 1080;
 		int fps = 60;
-		trailer::Language lang = trailer::Language::En;
 		int subframes = 1;
 		int boxSubframes = 0;
 		int atrousIterations = 2;
@@ -40,6 +39,7 @@ namespace
 		float renderScale = 1.0f;
 		std::string musicCredit;
 		std::string dumpKeyframesDir;
+		std::string exportBackgroundPath;
 		std::string cueSheetPath;
 		bool noVideo = false;
 	};
@@ -59,7 +59,6 @@ namespace
 			<< "  --width <int>             Output video width (default: 1920)\n"
 			<< "  --height <int>            Output video height (default: 1080)\n"
 			<< "  --fps <int>               Frames per second (default: 60)\n"
-			<< "  --lang <en|es>            Overlay and cue sheet language (default: en)\n"
 			<< "  --subframes <int>         SVGF passes per 3D output frame (default: 1)\n"
 			<< "  --box-subframes <int>     Override SVGF passes for Stretching Box, 0 = same (default: 0)\n"
 			<< "  --atrous <int>            SVGF a-trous filter iterations, 0-5 (default: 2)\n"
@@ -68,6 +67,7 @@ namespace
 			<< "  --render-scale <float>    3D pipeline scale relative to output (default: 1.0)\n"
 			<< "  --music-credit <text>     Optional attribution line for post-production music\n"
 			<< "  --dump-keyframes <dir>    Save verification PNGs for every shot\n"
+			<< "  --export-background <p>   Save a clean procedural SDF background PNG\n"
 			<< "  --no-video                Skip FFmpeg video encoding\n"
 			<< "  --preview                 Shorthand: 1280x720, 30 fps, render-scale 0.75\n"
 			<< "  --cue-sheet <path>        Write a 120 BPM Markdown cue sheet\n";
@@ -88,13 +88,6 @@ namespace
 			else if (arg == "--width") opt.width = std::stoi(next("--width"));
 			else if (arg == "--height") opt.height = std::stoi(next("--height"));
 			else if (arg == "--fps") opt.fps = std::stoi(next("--fps"));
-			else if (arg == "--lang")
-			{
-				const std::string val = next("--lang");
-				if (val == "en") opt.lang = trailer::Language::En;
-				else if (val == "es") opt.lang = trailer::Language::Es;
-				else throw std::invalid_argument("Unsupported language: " + val + " (use en or es)");
-			}
 			else if (arg == "--subframes") opt.subframes = std::stoi(next("--subframes"));
 			else if (arg == "--box-subframes") opt.boxSubframes = std::stoi(next("--box-subframes"));
 			else if (arg == "--atrous") opt.atrousIterations = std::stoi(next("--atrous"));
@@ -103,6 +96,7 @@ namespace
 			else if (arg == "--render-scale") opt.renderScale = std::stof(next("--render-scale"));
 			else if (arg == "--music-credit") opt.musicCredit = next("--music-credit");
 			else if (arg == "--dump-keyframes") opt.dumpKeyframesDir = next("--dump-keyframes");
+			else if (arg == "--export-background") opt.exportBackgroundPath = next("--export-background");
 			else if (arg == "--cue-sheet") opt.cueSheetPath = next("--cue-sheet");
 			else if (arg == "--no-video") opt.noVideo = true;
 			else if (arg == "--preview")
@@ -228,10 +222,26 @@ int main(int argc, char* argv[])
 		const int renderH = std::max(90, static_cast<int>(std::round(opt.height * opt.renderScale / 2.0f)) * 2);
 
 		trailer::TrailerCompositor compositor(opt.width, opt.height, shadersRoot);
-		trailer::TrailerOverlay overlay(opt.width, opt.height, opt.lang);
+
+		if (!opt.exportBackgroundPath.empty())
+		{
+			const std::filesystem::path p(opt.exportBackgroundPath);
+			if (p.has_parent_path()) std::filesystem::create_directories(p.parent_path());
+			trailer::CompositeParams comp{};
+			comp.mode = 0;
+			comp.time = static_cast<float>(opt.startSec > 0.0 ? opt.startSec : 2.0);
+			comp.fade = 1.0f;
+			comp.vignette = 0.14f;
+			comp.zoom = 1.0f;
+			compositor.renderComposite(comp, nullptr, nullptr);
+			compositor.savePng(opt.exportBackgroundPath);
+			std::cout << "[Trailer] Saved background: " << opt.exportBackgroundPath << std::endl;
+		}
+
+		trailer::TrailerOverlay overlay(opt.width, opt.height);
 		trailer::TrailerTimeline timeline(
 			opt.width, opt.height, renderW, renderH, opt.fps,
-			shadersRoot, assetsRoot, opt.musicCredit, opt.subframes, opt.atrousIterations, opt.boxSubframes, opt.lang);
+			shadersRoot, assetsRoot, opt.musicCredit, opt.subframes, opt.atrousIterations, opt.boxSubframes);
 
 		if (!opt.cueSheetPath.empty())
 		{
@@ -251,8 +261,8 @@ int main(int argc, char* argv[])
 				const auto& shot = timeline.getShots()[shotIdx];
 				timeline.prepareShot(shotIdx, kfs[i].timeSec - shot.startSec);
 
-				// Trigger sub-shot updates when jumping straight into Shot 4B or Shot 5B keyframes.
-				if ((shotIdx == 4 && kfs[i].timeSec >= 42.0) || (shotIdx == 5 && kfs[i].timeSec >= 52.0))
+				// Trigger sub-shot initialization when jumping straight into Shot 5B or 5C keyframes.
+				if (shotIdx == 5 && kfs[i].timeSec >= 50.0)
 				{
 					timeline.renderFrame(kfs[i].timeSec, compositor, overlay);
 				}

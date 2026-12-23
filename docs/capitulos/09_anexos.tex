@@ -59,7 +59,7 @@ Como comprobación complementaria del entorno de validación visual (objetivo OE
   \centering
   \scriptsize
   \setlength{\tabcolsep}{3.0pt}
-  \caption{Comparación auxiliar de ruido azul espaciotemporal (STBN) frente a ruido blanco PCG en SVGF (etapa \texttt{filtered}, escena~5, $192\times 108$). Valores más bajos indican menor error o fluctuación.}
+  \caption{Comparación auxiliar de ruido azul espaciotemporal (STBN) frente a ruido blanco PCG en SVGF (etapa \texttt{filtered}, escena~5, $192\times 108$; DE: desviación estándar). Valores más bajos indican menor error o fluctuación.}
   \label{tab:anexo_stbn}
   \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|r|r|r|r|r|}
     \hline
@@ -83,7 +83,7 @@ La comprobación cruzada de Suzanne a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$
 \subsection{Uso de herramientas de inteligencia artificial}
 \label{sec:uso_ia}
 
-En la Tabla~\ref{tab:uso_ia} se agrupan las intervenciones por actividad. Las instrucciones se resumen en castellano. El registro cronológico identifica los archivos y las peticiones de cada sesión.
+En la Tabla~\ref{tab:uso_ia} se agrupan las intervenciones por actividad. Las instrucciones se resumen en castellano. En \path{docs/internal/declaracion_recursos_ia.md} se conserva un registro cronológico resumido de las principales sesiones, áreas afectadas y peticiones.
 
 \begin{table}[htbp]
   \centering
@@ -95,7 +95,7 @@ En la Tabla~\ref{tab:uso_ia} se agrupan las intervenciones por actividad. Las in
     \rowcolor{tablegray} \textbf{Elemento} & \textbf{Herramienta} & \textbf{Instrucciones resumidas} & \textbf{Comprobación} \\ \hline
     Ficha, resúmenes, objetivos y planificación & Antigravity (Gemini) y ChatGPT & Redactar borradores, delimitar la aportación respecto al prototipo previo y revisar la coherencia de los objetivos y el calendario. & Se contrastaron los objetivos con las entregas y se compararon los plazos previstos con los hitos registrados. \\ \hline
     Visor y filtrado temporal & Antigravity (Claude y Gemini) y Codex & Revisar el trazado de rayos, corregir la reproyección y ajustar el filtrado de la iluminación y las sombras móviles. & Se ejecutaron pruebas de regresión de iluminación, estabilidad temporal y visibilidad de las sombras. \\ \hline
-    Generación de SDF y código C++ y GLSL & Antigravity (Gemini) y Codex & Implementar y depurar la siembra y la propagación, conservar las observaciones de la malla rígida y corregir huecos en zonas finas. & Se compararon campos con modelos analíticos de control y se midieron la cobertura tras dos giros y las invocaciones de cómputo. \\ \hline
+    Generación de SDF y código C++ y GLSL & Antigravity (Gemini) y Codex & Implementar y depurar partes de la siembra y la propagación, corregir las observaciones de la malla rígida y resolver huecos en zonas finas. & Se compararon campos con modelos analíticos de control y se midieron la cobertura tras dos giros y las invocaciones de cómputo. \\ \hline
     Bancos de pruebas, \textit{scripts} de análisis, tablas y figuras & Antigravity (Gemini) y Codex & Preparar las mediciones, separar los costes por etapa y comparar los generadores con el mismo factor de avance. & Se consultó el formato de salida en OpenGL, se repitieron los ensayos y se cotejaron las Tablas~\ref{tab:res_dinamico} y~\ref{tab:res_viewer} con los archivos CSV. \\ \hline
     Memoria y conclusiones & Antigravity (Gemini) y Codex & Revisar el estilo académico, localizar contradicciones y ajustar las conclusiones al alcance de las mediciones. & Se contrastaron las afirmaciones con las tablas de resultados y se revisaron las citas y referencias internas. \\ \hline
   \end{tabularx}

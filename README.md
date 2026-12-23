@@ -8,6 +8,7 @@ This repository contains the source code and academic documentation for the Mast
 - **Program**: Máster Universitario en Diseño y Programación de Videojuegos (UOC)
 - **PEC 2 Demo Video**: [https://youtu.be/ffXoGX69jPI](https://youtu.be/ffXoGX69jPI)
 - **PEC 3 Demo Video**: [https://youtu.be/yDKmrpNbd4w](https://youtu.be/yDKmrpNbd4w)
+- **PEC 4 Trailer**: [https://youtu.be/Lnx6RxSbNEI](https://youtu.be/Lnx6RxSbNEI)
 
 ## Project Overview
 
@@ -21,8 +22,14 @@ An interactive OpenGL 4.6 path tracer viewer validates the generated 3D distance
 - `shaders/`: GLSL 4.60 fragment, vertex, and compute shaders (`sdf_exact_baseline.comp`, `jfa_*.comp`, `sdf_raymarching.frag`, `svgf_temporal.frag`, `svgf_atrous.frag`, `linear_to_srgb.frag`).
 - `assets/`: 3D glTF/GLB test models (`monkey/demo.gltf`, `sponza-gltf-pbr/sponza.glb`), PBR textures, and Spatiotemporal Blue Noise (STBN) masks.
 - `third-party/`: Bundled dependencies (SDL3, GLAD, GLM, Dear ImGui, stb, nlohmann/json).
-- `tests/`: Automated GPU regression tests and lighting quality benchmarks.
+- `tests/`: Automated GPU regression tests, SDF benchmarks, and lighting benchmarks.
 - `docs/`: Academic thesis document in LaTeX (`docs/memoria.tex` and modular chapters in `docs/capitulos/`).
+
+## Prebuilt Binaries
+
+Download the standalone Linux or Windows package from [GitHub Releases](https://github.com/damacaa/mesh-to-sdf-gpu/releases), when published.
+Extract the ZIP archive and keep `assets/` and `shaders/` next to the executable.
+You can also run the `Build Linux` and `Build Windows Native` workflows in GitHub Actions to create both packages.
 
 ## System Requirements
 
@@ -120,7 +127,7 @@ Run the viewer test from a writable directory with OpenGL 4.6 support.
 
 The test renders 20 frames per scene with a fixed clock. It checks raw and filtered RGB values for `NaN` and infinity on the last frame of each scene. It writes `scene1.ppm` through `scene6.ppm` in the working directory. Missing resources, shader failures, invalid lighting, and output errors cause a nonzero exit code.
 
-Build and run the GPU tests and lighting benchmarks with these commands.
+Build and run the GPU tests, SDF benchmarks, and lighting benchmarks with these commands.
 
 ```bash
 cmake -B build -DTFM_BUILD_RENDER_TESTS=ON -DTFM_BUILD_BENCHMARKS=ON

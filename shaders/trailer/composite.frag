@@ -215,7 +215,87 @@ vec3 drawTriplePanels(vec2 uv)
     return col;
 }
 
-// Procedural 2D JFA+1 step-wave visualization placed inside u_rectB.
+bool isCircleSeed(vec2 cIdx, float gridN, float voxelWorld)
+{
+    vec2 centerUv = (cIdx + 0.5) / gridN;
+    vec2 p = (centerUv - 0.5) * 1.15;
+    return abs(sceneSdf2D(p)) <= voxelWorld * 0.95;
+}
+
+// Evaluate distance to the nearest seed reachable on the stride-k sublattice.
+// Returns found=false when no seed aligns with this cell at step k.
+bool evalSublatticeJfa(vec2 cellIdx, vec2 pDisc, int jumpK, float gridN, float voxelWorld, out float outDist)
+{
+    int gridI = int(gridN);
+    vec2 rem = mod(cellIdx, vec2(float(jumpK)));
+    int count = gridI / jumpK;
+    float bestSq = 1e9;
+    bool found = false;
+
+    for (int m = 0; m < 16; ++m)
+    {
+        if (m >= count) break;
+        float cx = rem.x + float(m * jumpK);
+        for (int n = 0; n < 16; ++n)
+        {
+            if (n >= count) break;
+            float cy = rem.y + float(n * jumpK);
+            vec2 cIdx = vec2(cx, cy);
+            if (isCircleSeed(cIdx, gridN, voxelWorld))
+            {
+                vec2 sp = ((cIdx + 0.5) / gridN - 0.5) * 1.15;
+                float dSq = dot(pDisc - sp, pDisc - sp);
+                if (dSq < bestSq)
+                {
+                    bestSq = dSq;
+                    found = true;
+                }
+            }
+        }
+    }
+
+    outDist = found ? sqrt(bestSq) : 0.0;
+    return found;
+}
+
+// Evaluate one discrete JFA+1 pass index in [0..6] on the 64x64 grid.
+// Steps: k = 32, 16, 8, 4, 2, 1, +1 (log2(64) + 1 = 7 passes).
+vec3 evalJfaPassColor(int passIdx, vec2 cellIdx, vec2 pDisc, float dDisc, float gridN, float voxelWorld, vec3 unvisited)
+{
+    int jumpK = (passIdx == 6) ? 1 : (32 >> passIdx);
+    float absDist = abs(dDisc);
+    bool visited = true;
+
+    if (jumpK >= 4)
+    {
+        float approxDist = 0.0;
+        visited = evalSublatticeJfa(cellIdx, pDisc, jumpK, gridN, voxelWorld, approxDist);
+        absDist = approxDist;
+    }
+
+    if (!visited)
+    {
+        return unvisited;
+    }
+
+    float normD = clamp(absDist / 0.48, 0.0, 1.0);
+    vec3 insideCol = mix(vec3(0.09, 0.47, 0.92), vec3(0.03, 0.12, 0.34), normD);
+    vec3 outsideCol = mix(vec3(0.92, 0.48, 0.16), vec3(0.24, 0.10, 0.05), normD);
+    vec3 col = (dDisc < 0.0) ? insideCol : outsideCol;
+
+    // Slight discrete quantization decreases from coarse jumps to JFA+1 refinement.
+    float quantLevels[7] = float[](12.0, 18.0, 26.0, 38.0, 56.0, 96.0, 180.0);
+    float qL = quantLevels[passIdx];
+    float bandStep = 0.045;
+    float qSigned = sign(dDisc) * (floor(absDist * qL + 0.5) / qL);
+    float qWave = abs(fract(qSigned / bandStep + 0.5) - 0.5);
+    float qIso = 1.0 - smoothstep(0.035, 0.11, qWave);
+    col = mix(col, col * 0.48, qIso * 0.62);
+
+    return col;
+}
+
+// Procedural 2D JFA+1 coarse-to-fine visualization placed inside u_rectB.
 vec3 drawJfaAnimation(vec2 uv)
 {
     vec3 bg = drawAcademicCanvas(uv, u_time * 0.6);
@@ -245,58 +325,44 @@ vec3 drawJfaAnimation(vec2 uv)
     // Four tutorial stages across u_jfaPhase [0.0, 1.0]:
     // [0.00, 0.20] Stage 1: Input polygonal mesh contour + vertices on empty grid
     // [0.20, 0.40] Stage 2: Voxelize surface into discrete cyan seed shell
-    // [0.40, 0.84] Stage 3: 8 discrete JFA+1 passes (k = 64, 32, 16, 8, 4, 2, 1, +1)
+    // [0.40, 0.84] Stage 3: 7 discrete JFA+1 passes (k = 32, 16, 8, 4, 2, 1, +1)
     // [0.84, 1.00] Stage 4: Smooth resolved signed distance volume
     float phase = clamp(u_jfaPhase, 0.0, 1.0);
     float meshFade = smoothstep(0.0, 0.08, phase);
     float seedReveal = smoothstep(0.20, 0.34, phase);
     float passT = clamp((phase - 0.40) / 0.44, 0.0, 1.0);
-    float passFloat = passT * 8.0;
-    int passIdx = min(int(floor(passFloat)), 7);
+    float passFloat = passT * 7.0;
+    int passIdx = min(int(floor(passFloat)), 6);
     float passLocal = fract(passFloat);
     float resolveBlend = smoothstep(0.84, 0.94, phase);
 
-    // Reach radius in world units after each pass simulates coarse-to-fine jump flooding.
-    float prevReach[8] = float[](0.02, 0.10, 0.22, 0.36, 0.50, 0.64, 0.78, 0.90);
-    float nextReach[8] = float[](0.10, 0.22, 0.36, 0.50, 0.64, 0.78, 0.90, 1.25);
-
-    float waveReach = (phase < 0.40)
-        ? 0.0
-        : mix(prevReach[passIdx], nextReach[passIdx], smoothstep(0.0, 0.85, passLocal));
-
-    bool isSeed = abs(dDisc) <= voxelWorld * 0.95;
-
-    // Distance field color ramp matching viewer slice inspector (blue inside, orange outside).
-    float normD = clamp(abs(dDisc) / 0.48, 0.0, 1.0);
-    vec3 insideCol = mix(vec3(0.09, 0.47, 0.92), vec3(0.03, 0.12, 0.34), normD);
-    vec3 outsideCol = mix(vec3(0.92, 0.48, 0.16), vec3(0.24, 0.10, 0.05), normD);
-    vec3 fieldDisc = (dDisc < 0.0) ? insideCol : outsideCol;
+    bool isSeed = isCircleSeed(cellIdx, gridN, voxelWorld);
 
     float normCont = clamp(abs(dCont) / 0.48, 0.0, 1.0);
     vec3 fieldCont = (dCont < 0.0)
         ? mix(vec3(0.09, 0.47, 0.92), vec3(0.03, 0.12, 0.34), normCont)
         : mix(vec3(0.92, 0.48, 0.16), vec3(0.24, 0.10, 0.05), normCont);
 
-    // Subtle quantized jump-stencil banding during early coarse passes.
-    float quantLevels[8] = float[](8.0, 12.0, 18.0, 26.0, 38.0, 56.0, 84.0, 160.0);
-    float qL = (phase >= 0.84) ? 200.0 : quantLevels[passIdx];
     float bandStep = 0.045;
-    float qDist = floor(dDisc * qL + 0.5) / qL;
-    float qWave = abs(fract(qDist / bandStep + 0.5) - 0.5);
-    float qIso = 1.0 - smoothstep(0.04, 0.12, qWave);
-    fieldDisc = mix(fieldDisc, fieldDisc * 0.48, qIso * 0.62);
-
     float cWave = abs(fract(dCont / bandStep + 0.5) - 0.5);
     float cIso = 1.0 - smoothstep(0.025, 0.08, cWave);
     fieldCont = mix(fieldCont, fieldCont * 0.45, cIso * 0.68);
 
     // Dark slate base for unvisited voxels.
     vec3 unvisited = vec3(0.055, 0.070, 0.098);
-    float visitedMask = (phase < 0.40)
-        ? 0.0
-        : (1.0 - smoothstep(waveReach - 0.035, waveReach + 0.02, abs(dDisc)));
+    vec3 cellCol = unvisited;
 
-    vec3 cellCol = mix(unvisited, fieldDisc, visitedMask);
+    if (phase >= 0.40)
+    {
+        float blendT = smoothstep(0.0, 0.35, passLocal);
+        vec3 prevCol = (passIdx == 0)
+            ? unvisited
+            : evalJfaPassColor(passIdx - 1, cellIdx, pDisc, dDisc, gridN, voxelWorld, unvisited);
+        vec3 currCol = evalJfaPassColor(passIdx, cellIdx, pDisc, dDisc, gridN, voxelWorld, unvisited);
+        cellCol = (phase >= 0.84)
+            ? evalJfaPassColor(6, cellIdx, pDisc, dDisc, gridN, voxelWorld, unvisited)
+            : mix(prevCol, currCol, blendT);
+    }
 
     // Subtle interior tint during Stage 1 so the mesh silhouette reads instantly.
     if (phase < 0.25 && dCont < 0.0)
@@ -305,20 +371,26 @@ vec3 drawJfaAnimation(vec2 uv)
         cellCol = mix(cellCol, vec3(0.22, 0.45, 0.68), tint);
     }
 
-    // Active jump wave front glow and sparse stencil lattice pulses.
-    if (phase >= 0.40 && phase < 0.85)
+    // Highlight active jump stride lattice to reinforce coarse-to-fine step k.
+    if (phase >= 0.40 && phase < 0.84)
     {
-        float front = exp(-pow((abs(dDisc) - waveReach) / 0.028, 2.0));
-        cellCol = mix(cellCol, vec3(0.22, 0.74, 0.97), front * 0.62);
-
-        int jumpK = (passIdx == 7) ? 1 : (64 >> passIdx);
-        float kF = float(max(jumpK, 1));
-        vec2 modCell = mod(cellIdx, vec2(kF));
-        bool onLattice = (jumpK >= 2) && (modCell.x < 0.5 && modCell.y < 0.5);
-        if (onLattice && abs(dDisc) < waveReach + 0.12)
+        int jumpK = (passIdx == 6) ? 1 : (32 >> passIdx);
+        if (jumpK >= 2)
         {
-            float pulse = sin(passLocal * 3.14159265);
-            cellCol = mix(cellCol, vec3(0.90, 0.96, 1.0), 0.25 * pulse);
+            float kF = float(jumpK);
+            vec2 modCell = mod(cellIdx, vec2(kF));
+            bool onLattice = (modCell.x < 0.5 && modCell.y < 0.5);
+            if (onLattice)
+            {
+                float pulse = sin(passLocal * 3.14159265);
+                cellCol = mix(cellCol, vec3(0.88, 0.96, 1.0), 0.32 * pulse);
+            }
+        }
+        else
+        {
+            // Subtle cyan boundary shimmer on the final k = 1 and JFA+1 passes.
+            float pulse = sin(passLocal * 3.14159265) * 0.16;
+            cellCol = mix(cellCol, vec3(0.22, 0.74, 0.97), pulse * (1.0 - smoothstep(0.0, 0.08, abs(dDisc))));
         }
     }
 

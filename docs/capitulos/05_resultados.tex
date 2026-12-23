@@ -12,9 +12,9 @@ Todas las mediciones definitivas se ejecutaron mediante el banco automatizado \t
 Para reducir el efecto de la inicialización de recursos y documentar las condiciones de medida, se siguió el protocolo siguiente.
 \begin{itemize}
   \item \textbf{Precalentamiento (\textit{warm-up}) y repeticiones.} En las pruebas de generación estática se ejecuta una pasada de \textit{warm-up} (ampliada a cuatro pasadas cuando la primera dura menos de $50\ \text{ms}$) para inicializar los recursos de la GPU. A continuación se miden cinco ejecuciones consecutivas sincronizadas mediante \texttt{glFinish()} y consultas \texttt{GL\_TIME\_ELAPSED} (reducidas automáticamente a tres si la pasada supera $250\ \text{ms}$, o a una si supera $1\,500\ \text{ms}$). Se informa de la \textbf{mediana} como estadístico principal por su robustez frente a valores atípicos.
-  \item \textbf{Protección frente al reinicio del controlador y referencia particionada.} En mallas muy densas, una única ejecución exhaustiva de \texttt{ExactBaseline} puede superar el tiempo límite del \textit{watchdog} del controlador \texttt{amdgpu}. Cuando el tiempo estimado de una ejecución única excede $2\,500\ \text{ms}$, el banco construye el mismo volumen de referencia mediante un shader idéntico particionado en bloques de planos $Z$ (\textit{chunked Z-slab}), con un objetivo aproximado de $150\ \text{ms}$ por bloque. La equivalencia numérica se verificó sobre Suzanne a $32^3$ frente a \texttt{ExactBaseline}, obteniéndose una diferencia máxima exacta de $0{,}0\ \text{m}$. El presupuesto máximo por referencia particionada se fijó en $50\ \text{s}$.
+  \item \textbf{Protección frente al reinicio del controlador y referencia particionada.} En mallas muy densas, una única ejecución exhaustiva de \texttt{ExactBaseline} puede superar el tiempo límite del temporizador de vigilancia (\textit{watchdog}) del controlador \texttt{amdgpu}. Cuando el tiempo estimado de una ejecución única excede $2\,500\ \text{ms}$, el banco construye el mismo volumen de referencia mediante un shader idéntico particionado en bloques de planos $Z$ (\textit{chunked Z-slab}), con un objetivo aproximado de $150\ \text{ms}$ por bloque. La equivalencia numérica se verificó sobre Suzanne a $32^3$ frente a \texttt{ExactBaseline}, obteniéndose una diferencia máxima exacta de $0{,}0\ \text{m}$. El presupuesto máximo por referencia particionada se fijó en $50\ \text{s}$.
   \item \textbf{Modelos evaluados.} Se generaron como mallas de control cerradas un cubo de semilado $0{,}75\ \text{m}$ ($12$ triángulos) y siete icoesferas de radio $0{,}75\ \text{m}$ ($20$ a $81\,920$ triángulos). En Suzanne (\path{assets/monkey/demo.gltf}, $3\,936$ triángulos) se agruparon los vértices con coordenadas idénticas. Entre las $2\,012$ posiciones distintas se detectaron \textbf{84 aristas con una sola cara incidente}, distribuidas en cuatro contornos de $16$, $16$, $26$ y $26$ aristas en la zona de los ojos. Por tanto, Suzanne es una malla abierta. En Crytek Sponza se descartó un triángulo degenerado de los $262\,267$ originales. De los $262\,266$ restantes, $34\,940$ tienen materiales de doble cara o con recorte o mezcla alfa. Estos atributos de material no determinan el cierre de la malla.
-  \item \textbf{Métricas normalizadas y banda cercana.} Se expresan el MAE, el RMSE, el percentil~99 y el error máximo en milímetros o en múltiplos del tamaño de vóxel $\Delta x = W/V$. Se evalúa también la banda cercana ($|f_{\text{ref}}| \le 2\,\Delta x$). En las mallas abiertas, el porcentaje de coincidencia de signo mide el acuerdo con la clasificación de referencia por ángulo sólido. En los campos sin signo se omite esta métrica.
+  \item \textbf{Métricas normalizadas y región cercana a la superficie.} Se expresan el MAE, el RMSE, el percentil~99 y el error máximo en milímetros o en múltiplos del tamaño de vóxel $\Delta x = W/V$. Se evalúa también la región cercana a la superficie ($|f_{\text{ref}}| \le 2\,\Delta x$). En las mallas abiertas, el porcentaje de coincidencia de signo mide el acuerdo con la clasificación de referencia por ángulo sólido. En los campos sin signo se omite esta métrica.
 \end{itemize}
 
 \subsection{Validación numérica de la referencia exacta (OE3)}
@@ -88,8 +88,8 @@ En la Figura~\ref{fig:pec4_scaling_triangles} se distinguen cuatro tendencias.
 \begin{enumerate}
   \item \textbf{Coste de la referencia.} A resolución fija, en \texttt{ExactBaseline} se evalúa cada triángulo por vóxel. El tiempo pasó de $0{,}67\ \text{ms}$ en el cubo a $10\,055{,}2\ \text{ms}$ en Sponza con signo. En las icoesferas, la referencia fue más rápida que ambos métodos JFA con $80$ triángulos y más lenta con $320$. El barrido no permite fijar un umbral general de cambio de método.
   \item \textbf{Propagación.} En este barrido, las ocho pasadas de $\text{JFA}+1$ en \texttt{JfaVoxelShell} requirieron entre $6{,}23$ y $6{,}60\ \text{ms}$. Este intervalo corresponde solo a la propagación. La siembra y la finalización también contribuyen al tiempo total.
-  \item \textbf{Siembra de \texttt{JfaVoxelShell}.} Se midieron $24{,}87\ \text{ms}$ en el cubo, entre $0{,}30$ y $0{,}46\ \text{ms}$ en las icoesferas de $1\,280$ a $20\,480$ triángulos y $11{,}45\ \text{ms}$ en Sponza. Al asignarse un hilo a cada triángulo, el trabajo por hilo depende de la extensión del triángulo en la rejilla. No se midieron la ocupación de la GPU ni la contención en las operaciones atómicas.
-  \item \textbf{Captura de \texttt{JfaGBufferSplat}.} Con seis vistas ortográficas en un atlas fijo de $768 \times 512$ píxeles, se midieron entre $0{,}33$ y $0{,}45\ \text{ms}$ de siembra y entre $7{,}08$ y $7{,}41\ \text{ms}$ de generación total.
+  \item \textbf{Siembra de \texttt{JfaVoxelShell}.} Se midieron $24{,}87\ \text{ms}$ en el cubo, entre $0{,}30$ y $0{,}46\ \text{ms}$ en las icoesferas de $1\,280$ a $20\,480$ triángulos y $11{,}45\ \text{ms}$ en Sponza. Al asignarse un hilo a cada triángulo, el trabajo por hilo depende de la extensión del triángulo en la cuadrícula. No se midieron la ocupación de la GPU ni la contención en las operaciones atómicas.
+  \item \textbf{Captura de \texttt{JfaGBufferSplat}.} Con seis vistas ortográficas en un atlas fijo de $768 \times 512$ píxeles, se midieron entre $0{,}33$ y $0{,}45\ \text{ms}$ de siembra y entre $7{,}08$ y $7{,}41\ \text{ms}$ de generación total. Aunque el coste de proyectar el atlas depende solo de su resolución, la etapa medida incluye seis pases de rasterización de la malla completa con \texttt{u\_useSurface = 0} y una única llamada de dibujo por vista; en mallas de millones de triángulos, con múltiples llamadas de dibujo, deformaciones o pruebas de recorte alfa, este coste de rasterización aumentaría con la complejidad geométrica y no se ha aislado por separado del resto de la siembra.
 \end{enumerate}
 
 \subsubsection{Escalado por resolución volumétrica ($32^3$ a $256^3$)}
@@ -138,7 +138,7 @@ En Sponza sin signo se midieron $17{,}74\ \text{ms}$ a $128^3$ y $144{,}73\ \tex
 \subsection{Precisión geométrica, variantes JFA y cuantización \texttt{GL\_R16F} (H2)}
 \label{sec:res_precision}
 
-\subsubsection{Error global, banda cercana y cobertura de interiores}
+\subsubsection{Error global, región cercana a la superficie y cobertura de interiores}
 
 En la Tabla~\ref{tab:res_error_128_256} y la Figura~\ref{fig:pec4_error_precision_variants}(a) se mide el error respecto a \texttt{ExactBaseline} (\texttt{GL\_R32F}). Al reducir el dominio de Suzanne a $128^3$ de $W = 4{,}0\ \text{m}$ a $W = 2{,}0\ \text{m}$, el MAE pasó de $0{,}2503$ a $0{,}1252\ \text{mm}$ en \texttt{JfaVoxelShell} y de $1{,}0979$ a $0{,}5490\ \text{mm}$ en \texttt{JfaGBufferSplat}. En ambas escalas se obtuvieron, con el redondeo indicado, $0{,}00801\,\Delta x$ y $0{,}03513\,\Delta x$, respectivamente.
 
@@ -146,11 +146,11 @@ En la Tabla~\ref{tab:res_error_128_256} y la Figura~\ref{fig:pec4_error_precisio
   \centering
   \scriptsize
   \setlength{\tabcolsep}{2.1pt}
-  \caption{Error frente a \texttt{ExactBaseline} (\texttt{GL\_R32F}, $\text{JFA}+1$). Se expresan en vóxeles el segundo MAE, el RMSE, el percentil~99, el máximo y el MAE en banda ($|f_{\text{ref}}| \le 2\,\Delta x$). El signo indica la coincidencia porcentual con la referencia y solo se evalúa en campos con signo.}
+  \caption{Error frente a \texttt{ExactBaseline} (\texttt{GL\_R32F}, $\text{JFA}+1$). Se expresan en vóxeles el MAE normalizado ($\Delta x$), el RMSE, el percentil~99, el máximo y el MAE en la región cercana a la superficie ($|f_{\text{ref}}| \le 2\,\Delta x$). El signo indica la coincidencia porcentual con la referencia y solo se evalúa en campos con signo.}
   \label{tab:res_error_128_256}
   \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|c|l|r|r|r|r|r|r|r|}
     \hline
-    \rowcolor{tablegray} \textbf{Modelo} & \textbf{Res.} & \textbf{Mét.} & \textbf{MAE (mm)} & \textbf{MAE ($\Delta x$)} & \textbf{RMSE} & \textbf{P99} & \textbf{$E_{\max}$} & \textbf{Banda} & \textbf{Signo (\%)} \\ \hline
+    \rowcolor{tablegray} \textbf{Modelo} & \textbf{Res.} & \textbf{Mét.} & \textbf{MAE (mm)} & \textbf{MAE ($\Delta x$)} & \textbf{RMSE} & \textbf{P99} & \textbf{$E_{\max}$} & \textbf{$\le 2\,\Delta x$} & \textbf{Signo (\%)} \\ \hline
     Cubo & $128^3$ & Shell & $0{,}0000$ & $0{,}0000$ & $0{,}0000$ & $0{,}0000$ & $0{,}000$ & $0{,}0000$ & $100{,}000$ \\ \hline
     Cubo & $128^3$ & GBuffer & $0{,}5807$ & $0{,}0372$ & $0{,}0703$ & $0{,}2410$ & $0{,}350$ & $0{,}0788$ & $100{,}000$ \\ \hline
     Esfera \texttt{s4} & $128^3$ & Shell & $0{,}0782$ & $0{,}0050$ & $0{,}0080$ & $0{,}0306$ & $0{,}078$ & $0{,}0032$ & $100{,}000$ \\ \hline
@@ -175,13 +175,13 @@ En la Tabla~\ref{tab:res_error_128_256} y la Figura~\ref{fig:pec4_error_precisio
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{docs/assets/pec4_error_precision_variants.png}
-  \caption{Precisión normalizada en unidades de vóxel ($\Delta x$, \texttt{GL\_R32F}). En (a) se contrasta el MAE frente a la cota de $1{,}0\,\Delta x$ de \textbf{H2}. En (b) se compara el RMSE de las variantes \texttt{Standard}, $\text{JFA}+1$ y $1+\text{JFA}$ a $128^3$.}
+  \caption{Precisión normalizada en unidades de vóxel ($\Delta x$, \texttt{GL\_R32F}). En (a) se contrasta el MAE frente a la cota de $1{,}0\,\Delta x$ de \textbf{H2}. En (b) se compara el RMSE de las variantes estándar (\texttt{Standard}), $\text{JFA}+1$ y $1+\text{JFA}$ a $128^3$.}
   \label{fig:pec4_error_precision_variants}
 \end{figure}
 
 Para contrastar \textbf{H2} se exige que tanto el MAE como el RMSE globales sean inferiores a un vóxel.
 \begin{itemize}
-  \item \textbf{Siembra por triángulos.} En las 19 configuraciones de la matriz con referencia disponible, \texttt{JfaVoxelShell} ($\text{JFA}+1$, \texttt{GL\_R32F}) cumplió ambos criterios. Los mayores valores se registraron en Sponza con signo a $128^3$ ($0{,}02251\,\Delta x$ de MAE y $0{,}37888\,\Delta x$ de RMSE). El cumplimiento de ambos criterios no acota el error local. En Suzanne, con $W=4\ \text{m}$, se alcanzaron máximos de $7{,}715\,\Delta x$ a $128^3$ y $17{,}389\,\Delta x$ a $256^3$. A $128^3$ se registraron $106$ discrepancias de signo entre $2\,097\,152$ vóxeles ($99{,}995$\,\% de coincidencia). Dado que Suzanne presenta contornos abiertos, este porcentaje cuantifica la concordancia entre dos criterios de clasificación y no permite establecer la exactitud del interior reconstruido.
+  \item \textbf{Voxelización de capa superficial.} En las 19 configuraciones de la matriz con referencia disponible, \texttt{JfaVoxelShell} ($\text{JFA}+1$, \texttt{GL\_R32F}) cumplió ambos criterios. Los mayores valores se registraron en Sponza con signo a $128^3$ ($0{,}02251\,\Delta x$ de MAE y $0{,}37888\,\Delta x$ de RMSE). El cumplimiento de ambos criterios no acota el error local. En Suzanne, con $W=4\ \text{m}$, se alcanzaron máximos de $7{,}715\,\Delta x$ a $128^3$ y $17{,}389\,\Delta x$ a $256^3$. A $128^3$ se registraron $106$ discrepancias de signo entre $2\,097\,152$ vóxeles ($99{,}995$\,\% de coincidencia). Dado que Suzanne presenta contornos abiertos, este porcentaje cuantifica la concordancia entre dos criterios de clasificación y no permite establecer la exactitud del interior reconstruido.
   \item \textbf{Siembra desde el atlas ortográfico.} A $128^3$, \texttt{JfaGBufferSplat} cumplió ambos criterios en el cubo, la icoesfera \texttt{s4} y Suzanne. En Sponza sin signo, a la misma resolución, el MAE fue de $0{,}6557\,\Delta x$, pero el RMSE alcanzó $2{,}2747\,\Delta x$. A $256^3$ ambos superaron el umbral ($1{,}2968\,\Delta x$ y $4{,}5512\,\Delta x$, respectivamente). En consecuencia, las seis vistas ortográficas exteriores dejan una geometría interior muy degradada en Crytek Sponza: solo capturan la envolvente externa y la cubierta superior, omitiendo columnatas, arcos, cortinas y galerías interiores.
 \end{itemize}
 
@@ -196,7 +196,7 @@ En los cortes centrales de la Figura~\ref{fig:pec4_slices_error_matrix} se obser
 
 \subsubsection{Comparación de variantes JFA y error puro de cuantización \texttt{GL\_R16F}}
 
-En la Tabla~\ref{tab:res_variantes_128} y la Figura~\ref{fig:pec4_error_precision_variants}(b) se comparan tres secuencias de propagación a $128^3$ en \texttt{GL\_R32F}. Con \texttt{JfaVoxelShell}, al añadir una pasada final de salto unitario ($\text{JFA}+1$) se redujo el MAE frente a \texttt{Standard} en un $7{,}64$\,\% en la icoesfera, un $1{,}80$\,\% en Suzanne, un $1{,}51$\,\% en Sponza sin signo y apenas un $0{,}05$\,\% en Sponza con signo. El tiempo de propagación aumentó entre un $18$ y un $26$\,\%. En Sponza con signo se obtuvo un RMSE ligeramente menor con $1+\text{JFA}$ ($0{,}37886\,\Delta x$ frente a $0{,}37888\,\Delta x$). La elección depende, por tanto, de la métrica y del tiempo disponible.
+En la Tabla~\ref{tab:res_variantes_128} y la Figura~\ref{fig:pec4_error_precision_variants}(b) se comparan tres secuencias de propagación a $128^3$ en \texttt{GL\_R32F}. Con \texttt{JfaVoxelShell}, al añadir una pasada final de salto unitario ($\text{JFA}+1$) se redujo el MAE frente a la variante estándar en un $7{,}64$\,\% en la icoesfera, un $1{,}80$\,\% en Suzanne, un $1{,}51$\,\% en Sponza sin signo y apenas un $0{,}05$\,\% en Sponza con signo. El tiempo de propagación aumentó entre un $18$ y un $26$\,\%. En Sponza con signo se obtuvo un RMSE ligeramente menor con $1+\text{JFA}$ ($0{,}37886\,\Delta x$ frente a $0{,}37888\,\Delta x$). La elección depende, por tanto, de la métrica y del tiempo disponible.
 
 \begin{table}[htbp]
   \centering
@@ -207,16 +207,16 @@ En la Tabla~\ref{tab:res_variantes_128} y la Figura~\ref{fig:pec4_error_precisio
   \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|l|r|r|r|r|r|r|}
     \hline
     \rowcolor{tablegray} \textbf{Modelo} & \textbf{Variante} & \textbf{Total (ms)} & \textbf{Flood (ms)} & \textbf{MAE (mm)} & \textbf{MAE ($\Delta x$)} & \textbf{RMSE ($\Delta x$)} & \textbf{$E_{\max}$ ($\Delta x$)} \\ \hline
-    Esfera \texttt{s4} & \texttt{Standard} & $6{,}240$ & $5{,}387$ & $0{,}0846$ & $0{,}00542$ & $0{,}00879$ & $0{,}1087$ \\ \hline
+    Esfera \texttt{s4} & Estándar & $6{,}240$ & $5{,}387$ & $0{,}0846$ & $0{,}00542$ & $0{,}00879$ & $0{,}1087$ \\ \hline
     Esfera \texttt{s4} & $\text{JFA}+1$ & $7{,}404$ & $6{,}638$ & $0{,}0782$ & $0{,}00500$ & $0{,}00799$ & $0{,}0782$ \\ \hline
     Esfera \texttt{s4} & $1+\text{JFA}$ & $7{,}043$ & $6{,}203$ & $0{,}0991$ & $0{,}00634$ & $0{,}01088$ & $0{,}1197$ \\ \hline
-    Suzanne ($4\ \text{m}$) & \texttt{Standard} & $6{,}736$ & $5{,}529$ & $0{,}2549$ & $0{,}00816$ & $0{,}03113$ & $7{,}7149$ \\ \hline
+    Suzanne ($4\ \text{m}$) & Estándar & $6{,}736$ & $5{,}529$ & $0{,}2549$ & $0{,}00816$ & $0{,}03113$ & $7{,}7149$ \\ \hline
     Suzanne ($4\ \text{m}$) & $\text{JFA}+1$ & $7{,}790$ & $6{,}533$ & $0{,}2503$ & $0{,}00801$ & $0{,}03101$ & $7{,}7149$ \\ \hline
     Suzanne ($4\ \text{m}$) & $1+\text{JFA}$ & $7{,}340$ & $6{,}033$ & $0{,}2714$ & $0{,}00868$ & $0{,}03250$ & $7{,}7229$ \\ \hline
-    Sponza (U) & \texttt{Standard} & $16{,}980$ & $5{,}230$ & $0{,}1881$ & $0{,}00080$ & $0{,}00363$ & $0{,}1725$ \\ \hline
+    Sponza (U) & Estándar & $16{,}980$ & $5{,}230$ & $0{,}1881$ & $0{,}00080$ & $0{,}00363$ & $0{,}1725$ \\ \hline
     Sponza (U) & $\text{JFA}+1$ & $17{,}743$ & $6{,}290$ & $0{,}1853$ & $0{,}00079$ & $0{,}00354$ & $0{,}1146$ \\ \hline
     Sponza (U) & $1+\text{JFA}$ & $17{,}937$ & $6{,}424$ & $0{,}2117$ & $0{,}00090$ & $0{,}00398$ & $0{,}1146$ \\ \hline
-    Sponza (S) & \texttt{Standard} & $19{,}911$ & $5{,}973$ & $5{,}2788$ & $0{,}02252$ & $0{,}37889$ & $11{,}8652$ \\ \hline
+    Sponza (S) & Estándar & $19{,}911$ & $5{,}973$ & $5{,}2788$ & $0{,}02252$ & $0{,}37889$ & $11{,}8652$ \\ \hline
     Sponza (S) & $\text{JFA}+1$ & $21{,}189$ & $7{,}498$ & $5{,}2761$ & $0{,}02251$ & $0{,}37888$ & $11{,}8652$ \\ \hline
     Sponza (S) & $1+\text{JFA}$ & $21{,}045$ & $7{,}395$ & $5{,}3017$ & $0{,}02262$ & $0{,}37886$ & $11{,}8652$ \\ \hline
   \end{tabularx}
@@ -252,7 +252,7 @@ El principal coste de JFA 3D reside en sus texturas temporales de propagación. 
   \item Doble \textit{buffer ping-pong} de posiciones y normales ($4 \times \texttt{GL\_RGBA32F}$): $64\ \text{B/vóxel}$.
   \item Semillas persistentes ($2 \times \texttt{GL\_RGBA32F}$): $32\ \text{B/vóxel}$ (solo en \texttt{JfaCameraGBuffer} con acumulación temporal).
 \end{itemize}
-A estas texturas se añade el SSBO de triángulos ($96\ \text{B/triángulo}$: $0{,}36\ \text{MiB}$ en Suzanne y $24{,}01\ \text{MiB}$ en Sponza) para \texttt{ExactBaseline} y \texttt{JfaVoxelShell}, o el atlas ortográfico $3\times 2$ ($768\times 512$ píxeles $\times 48\ \text{B/píxel} = 18{,}00\ \text{MiB}$) en las capturas G-Buffer \textit{offline}. La Tabla~\ref{tab:res_vram} y la Figura~\ref{fig:pec4_vram_breakdown} distinguen entre la memoria \textbf{activa} estrictamente necesaria para cada modo y el total actualmente \textbf{reservado}.
+A estas texturas se añade el SSBO de triángulos ($96\ \text{B/triángulo}$: $0{,}36\ \text{MiB}$ en Suzanne y $24{,}01\ \text{MiB}$ en Sponza) para \texttt{ExactBaseline} y \texttt{JfaVoxelShell}, o el atlas ortográfico $3\times 2$ ($768\times 512$ píxeles $\times 48\ \text{B/píxel} = 18{,}00\ \text{MiB}$) en las capturas ortográficas del G-Buffer. La Tabla~\ref{tab:res_vram} y la Figura~\ref{fig:pec4_vram_breakdown} distinguen entre la memoria \textbf{activa} estrictamente necesaria para cada modo y el total actualmente \textbf{reservado}.
 
 \begin{table}[htbp]
   \centering
@@ -290,12 +290,12 @@ Se acumularon hasta doce vistas en perspectiva de Suzanne ($512 \times 512$, cam
   \centering
   \scriptsize
   \setlength{\tabcolsep}{3.2pt}
-  \caption{Acumulación de vistas en perspectiva de Suzanne con \texttt{JfaCameraGBuffer} ($128^3$, $W = 2{,}0\ \text{m}$, $\Delta x = 15{,}625\ \text{mm}$, \texttt{GL\_R32F}). El MAE global y el de la banda cercana se expresan en milímetros.}
+  \caption{Acumulación de vistas en perspectiva de Suzanne con \texttt{JfaCameraGBuffer} ($128^3$, $W = 2{,}0\ \text{m}$, $\Delta x = 15{,}625\ \text{mm}$, \texttt{GL\_R32F}). El MAE global y el de la región cercana a la superficie ($|f_{\text{ref}}| \le 2\,\Delta x$) se expresan en milímetros.}
   \label{tab:res_camera_accum}
   \begin{tabularx}{\textwidth}{|c|>{\raggedright\arraybackslash}X|r|r|r|r|r|r|}
     \hline
     \rowcolor{tablegray} \textbf{Vistas} & \textbf{Última vista} & \multicolumn{3}{c|}{\textbf{Normal local (\texttt{normal\_signed})}} & \multicolumn{3}{c|}{\textbf{Lámina fina ($h_{\text{slab}}=0{,}9\,\Delta x$)}} \\ \hline
-    \rowcolor{tablegray} & & \textbf{MAE (mm)} & \textbf{Banda} & \textbf{Signo (\%)} & \textbf{MAE (mm)} & \textbf{Banda} & \textbf{Signo (\%)} \\ \hline
+    \rowcolor{tablegray} & & \textbf{MAE (mm)} & \textbf{$\le 2\,\Delta x$} & \textbf{Signo (\%)} & \textbf{MAE (mm)} & \textbf{$\le 2\,\Delta x$} & \textbf{Signo (\%)} \\ \hline
     $1$ & Frontal ($+Z$) & $134{,}722$ & $109{,}222$ & $88{,}155$ & $61{,}775$ & $99{,}424$ & $93{,}977$ \\ \hline
     $2$ & Trasera ($-Z$) & $2{,}534$ & $17{,}235$ & $99{,}778$ & $14{,}189$ & $17{,}827$ & $94{,}461$ \\ \hline
     $4$ & Laterales ($\pm X$) & $0{,}684$ & $3{,}189$ & $99{,}971$ & $12{,}749$ & $6{,}487$ & $94{,}766$ \\ \hline
@@ -319,7 +319,7 @@ Se acumularon hasta doce vistas en perspectiva de Suzanne ($512 \times 512$, cam
   \label{fig:pec4_slices_camera_accum}
 \end{figure}
 
-Con una sola vista a $128^3$, la lámina fina redujo el MAE global de $134{,}722$ a $61{,}775\ \text{mm}$. En ambos casos se superó el tamaño de un vóxel ($15{,}625\ \text{mm}$). Al añadir la vista opuesta se obtuvo un MAE menor con la normal local ($2{,}534$ frente a $14{,}189\ \text{mm}$), aunque el error en banda aún superaba un vóxel con ambos criterios. Con seis vistas, el MAE global fue de $0{,}505$ y $12{,}634\ \text{mm}$, respectivamente. Con doce se obtuvieron $0{,}481$ y $12{,}668\ \text{mm}$. Estos valores dependen del orden y de la cobertura de las vistas de Suzanne.
+Con una sola vista a $128^3$, la lámina fina redujo el MAE global de $134{,}722$ a $61{,}775\ \text{mm}$. En ambos casos se superó el tamaño de un vóxel ($15{,}625\ \text{mm}$). Al añadir la vista opuesta se obtuvo un MAE menor con la normal local ($2{,}534$ frente a $14{,}189\ \text{mm}$), aunque el error en la región cercana a la superficie aún superaba un vóxel con ambos criterios. Con seis vistas, el MAE global fue de $0{,}505$ y $12{,}634\ \text{mm}$, respectivamente. Con doce se obtuvieron $0{,}481$ y $12{,}668\ \text{mm}$. Estos valores dependen del orden y de la cobertura de las vistas de Suzanne.
 
 \subsubsection{Coste por fotograma del volumen dinámico local en Crytek Sponza}
 
@@ -329,7 +329,7 @@ En la escena~6 (\texttt{Sponza Atrium}, $960\times 540$, volumen estático de $1
   \centering
   \scriptsize
   \setlength{\tabcolsep}{2.2pt}
-  \caption{Actualización del SDF dinámico en Sponza ($960\times 540$, \texttt{GL\_R16F}). Se indica el tamaño del vóxel $\Delta x$ en mm, los tiempos de GPU en ms y la memoria temporal activa en MiB.}
+  \caption{Actualización del SDF dinámico en Sponza ($960\times 540$, \texttt{GL\_R16F}). Se indica el tamaño del vóxel $\Delta x$ en mm, los tiempos de GPU en ms (\textit{Rsv.}: resolución de semillas; \textit{Fin.}: finalización) y la memoria temporal activa en MiB.}
   \label{tab:res_dinamico}
   \begin{tabularx}{\textwidth}{|>{\raggedright\arraybackslash}X|c|r|r|r|r|r|r|r|r|r|}
     \hline
@@ -356,7 +356,7 @@ En la escena~6 (\texttt{Sponza Atrium}, $960\times 540$, volumen estático de $1
   \label{fig:pec4_dynamic_sponza_stages}
 \end{figure}
 
-En \texttt{MovingMesh}, la mediana de actualización a $48^3$ fue de $0{,}281\ \text{ms}$, un $1{,}68$\,\% del \textit{frame budget} de $16{,}67\ \text{ms}$ por fotograma. A $64^3$, $96^3$ y $128^3$ se midieron $0{,}515$, $2{,}541$ y $8{,}267\ \text{ms}$, respectivamente. En las dos resoluciones superiores, la mediana de propagación superó el $80$\,\% de la mediana de actualización. A $128^3$, la recuperación de semillas requirió $0{,}604\ \text{ms}$ en \texttt{StretchingBox} y $0{,}540\ \text{ms}$ en \texttt{MovingMesh}, ya que ambos modos comparan el historial persistente de semillas.
+En \texttt{MovingMesh}, la mediana de actualización a $48^3$ fue de $0{,}281\ \text{ms}$, un $1{,}68$\,\% del presupuesto de fotograma (\textit{frame budget}) de $16{,}67\ \text{ms}$. A $64^3$, $96^3$ y $128^3$ se midieron $0{,}515$, $2{,}541$ y $8{,}267\ \text{ms}$, respectivamente. En las dos resoluciones superiores, la mediana de propagación superó el $80$\,\% de la mediana de actualización. A $128^3$, la recuperación de semillas requirió $0{,}604\ \text{ms}$ en \texttt{StretchingBox} y $0{,}540\ \text{ms}$ en \texttt{MovingMesh}, ya que ambos modos comparan el historial persistente de semillas.
 
 La serie de la Tabla~\ref{tab:res_dinamico} termina antes del primer giro. Para medir la reutilización del campo a $48^3$, se contaron por separado las invocaciones de cómputo en Sponza con cámara fija a $960\times540$ y pasos de $1/60\ \text{s}$. Se comparó cada fotograma con una captura inicial y su repetición idéntica. La diferencia de $884\,736$ invocaciones corresponde a siete pasadas de propagación y una final sobre $48^3$ vóxeles. En dos ciclos consecutivos de $754$ fotogramas se omitieron esas ocho pasadas en $191$ ($25{,}3$\,\%) y $678$ ($89{,}9$\,\%) fotogramas, respectivamente, porque la siembra en vecindad de $2\times2\times2$ actualiza más vóxeles de borde durante el giro antes de estabilizarse. Se mantuvo la comprobación de semillas. Estas proporciones dependen de la trayectoria y no representan una reducción equivalente del tiempo de GPU.
 
@@ -462,7 +462,7 @@ La Figura~\ref{fig:pec4_sponza_gbuffer_broken} evidencia de forma directa el fra
 \begin{figure}[htbp]
   \centering
   \includegraphics[width=\textwidth]{docs/assets/pec4_sponza_gbuffer_broken.png}
-  \caption[Comparación visual en Sponza entre \texttt{JfaVoxelShell} y \texttt{JfaGBufferSplat} a $128^3$.]{Interior de Crytek Sponza a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$, sin signo) comparando \texttt{JfaVoxelShell} (izquierda) y el atlas ortográfico de seis vistas \texttt{JfaGBufferSplat} (derecha). En la fila superior (\textit{SDF only}) la geometría interior queda muy degradada y hueca con \texttt{JfaGBufferSplat}; la malla roja corresponde al volumen dinámico local de Suzanne.}
+  \caption[Comparación visual en Sponza entre \texttt{JfaVoxelShell} y \texttt{JfaGBufferSplat} a $128^3$.]{Interior de Crytek Sponza a $128^3$ (\texttt{GL\_R32F}, $\text{JFA}+1$, sin signo) comparando \texttt{JfaVoxelShell} (izquierda) y el atlas ortográfico de seis vistas \texttt{JfaGBufferSplat} (derecha). En la fila superior (SDF puro) la geometría interior queda muy degradada y hueca con \texttt{JfaGBufferSplat}; la caja delimitadora roja corresponde al volumen dinámico local de Suzanne.}
   \label{fig:pec4_sponza_gbuffer_broken}
 \end{figure}
 
@@ -488,9 +488,9 @@ La Tabla~\ref{tab:res_hipotesis} sintetiza el contraste formal de las tres hipó
 Se identificaron seis limitaciones que condicionan la interpretación y la aplicación de los resultados.
 \begin{enumerate}
   \item \textbf{Distribución del trabajo en \texttt{JfaVoxelShell}.} Los triángulos extensos requieren recorrer muchos vóxeles por hilo. En el cubo de doce triángulos la siembra requirió $24{,}87\ \text{ms}$ a $128^3$. En Sponza podría influir además la contención en \texttt{imageAtomicMin}, cuyo coste no se aisló.
-  \item \textbf{Límite máximo fijo de triángulos.} En \texttt{JfaVoxelShell}, el empaquetado atómico de 32 bits reserva $20$ bits para el índice de triángulo, limitando la entrada a $2^{20}-1 = 1\,048\,575$ triángulos por volumen; la captura desde G-Buffer carece de este límite al indexar píxeles.
-  \item \textbf{Reserva de VRAM temporal.} A razón de $104\ \text{B/vóxel}$ en \texttt{ensureJfaVolumes}, se reservan $1{,}625\ \text{GiB}$ en texturas auxiliares a $256^3$. Extrapolando la misma distribución a $512^3$ se requerirían $13\ \text{GiB}$ solo para estas texturas.
-  \item \textbf{Visibilidad y materiales.} La captura desde el G-Buffer omite superficies que permanecen ocultas en todas las vistas. En recintos arquitectónicos complejos como Crytek Sponza, el atlas ortográfico de seis vistas produce una geometría interior muy degradada e inutilizable para trazado volumétrico o iluminación indirecta (Figura~\ref{fig:pec4_sponza_gbuffer_broken}). Para reproducir deformaciones o recortes alfa se deben aplicar en la captura las transformaciones y pruebas del material. En la implementación actual de la captura ortográfica se desactiva \texttt{u\_useSurface}, por lo que se omite el \textit{alpha test} del material.
+  \item \textbf{Límite máximo fijo de triángulos y escalado de la rasterización multivista.} En \texttt{JfaVoxelShell}, el empaquetado atómico de 32 bits reserva $20$ bits para el índice de triángulo, limitando la entrada a $2^{20}-1 = 1\,048\,575$ triángulos por volumen. Aunque la captura desde G-Buffer carece de este límite al indexar píxeles, la variante ortográfica de seis vistas rasteriza la geometría completa seis veces, por lo que su tiempo de captura deja de ser aproximadamente constante en mallas muy densas, con muchas llamadas de dibujo o con materiales con recorte alfa.
+  \item \textbf{Consumo de VRAM y escalado por objeto.} El problema del consumo elevado de memoria de vídeo no queda resuelto en la arquitectura actual. A razón de $104\ \text{B/vóxel}$ en \texttt{ensureJfaVolumes}, se reservan $1{,}625\ \text{GiB}$ en texturas auxiliares a $256^3$ ($13\ \text{GiB}$ extrapolados a $512^3$). Además, el esquema de un volumen independiente por objeto exige mantener por cada instancia dinámica su propia textura 3D de distancias y, cuando acumula vistas, sus propias texturas 3D de semillas persistentes ($32\ \text{B/vóxel}$ adicionales), además de los \textit{buffers} temporales de propagación; el formato \texttt{GL\_R16F} solo reduce a la mitad la textura de salida y no acota el crecimiento de memoria al aumentar el número de objetos.
+  \item \textbf{Visibilidad y materiales.} La captura desde el G-Buffer omite superficies que permanecen ocultas en todas las vistas. En recintos arquitectónicos complejos como Crytek Sponza, el atlas ortográfico de seis vistas produce una geometría interior muy degradada e inutilizable para trazado volumétrico o iluminación indirecta (Figura~\ref{fig:pec4_sponza_gbuffer_broken}). Para reproducir deformaciones o recortes alfa se deben aplicar en la captura las transformaciones y pruebas del material. En la implementación actual de la captura ortográfica se desactiva \texttt{u\_useSurface}, por lo que se omite la prueba de recorte alfa del material. Además, las texturas 3D de distancia son estrictamente escalares y no almacenan color ni propiedades de material por vóxel, por lo que los rebotes secundarios sobre el volumen aplican un único material uniforme y la iluminación global no reproduce la transferencia de color de las superficies texturizadas.
   \item \textbf{Interpretación del signo.} En Sponza a $128^3$ se obtuvo un $99{,}411$\,\% de coincidencia con la referencia mediante \texttt{JfaVoxelShell} y un $90{,}146$\,\% mediante el atlas. Entre ambos métodos cambian tanto las semillas como el criterio de signo. Para aislar la contribución de la votación axial habría que mantener las mismas semillas. Además, en el barrido axial se excluyen los triángulos marcados por su material, mientras que en la referencia se incluyen todos los triángulos válidos.
   \item \textbf{Limitaciones en la medición de tiempos.} Se utilizó una sola GPU sin fijar sus frecuencias de reloj (DVFS). El \textit{warm-up} y la mediana de las repeticiones reducen la influencia de algunas variaciones. Para las referencias particionadas se dispone de una sola ejecución completa por configuración.
 \end{enumerate}

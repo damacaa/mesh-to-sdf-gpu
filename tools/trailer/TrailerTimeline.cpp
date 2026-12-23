@@ -102,8 +102,7 @@ namespace trailer
 		const std::string& musicCredit,
 		int subframes,
 		int atrousIterations,
-		int boxSubframes,
-		Language lang)
+		int boxSubframes)
 		: m_outWidth(outWidth)
 		, m_outHeight(outHeight)
 		, m_renderWidth(renderWidth)
@@ -112,7 +111,6 @@ namespace trailer
 		, m_subframes(std::max(1, subframes))
 		, m_atrousIterations(std::clamp(atrousIterations, 0, 5))
 		, m_boxSubframes((boxSubframes > 0) ? boxSubframes : m_subframes)
-		, m_lang(lang)
 		, m_musicCredit(musicCredit)
 		, m_baseScenes(renderer::getPredefinedScenes())
 		, m_pipelineA(makeBaseConfig(renderWidth, renderHeight, m_atrousIterations), shadersRoot, assetsRoot)
@@ -121,69 +119,63 @@ namespace trailer
 	{
 		m_shots = {
 			{ 0, "title",
-			  tr("Opening Title Card", "Portada inicial"),
+			  "Opening Title Card",
 			  0.0, 4.0,
-			  tr("Dark academic title card with drifting SDF isolines.",
-			     "Portada académica oscura con isolíneas SDF animadas.") },
+			  "Dark academic title card with drifting SDF isolines." },
 			{ 1, "sponza_hero",
-			  tr("Sponza Hero -> Split -> Full SDF", "Sponza: PBR -> división -> SDF puro"),
-			  4.0, 18.0,
-			  tr("PBR Sponza with moving Suzanne; wipe pauses at 50%, moves left to 0%, holds full pure 3D SDF.",
-			     "Sponza PBR con Suzanne móvil; la cortina se detiene al 50 %, se mueve a la izquierda y muestra el SDF 3D puro.") },
+			  "Sponza Hero -> Split -> Pure 3D SDF",
+			  4.0, 16.0,
+			  "PBR Sponza with moving Suzanne; wipe pauses at 50%, slides left, holds pure 128^3 SDF." },
 			{ 2, "pipeline",
-			  tr("How It Works: Mesh to SDF (JFA+1)", "Cómo funciona: de malla a SDF (JFA+1)"),
-			  18.0, 28.0,
-			  tr("4-step pipeline diagram synced with procedural 2D JFA+1 voxel grid.",
-			     "Diagrama de 4 pasos sincronizado con la rejilla 2D procedural de JFA+1.") },
+			  "How It Works: Mesh to SDF (JFA+1)",
+			  16.0, 26.0,
+			  "4-step pipeline diagram synced with 7-pass coarse-to-fine 64x64 JFA+1 animation." },
 			{ 3, "slice_explainer",
-			  tr("Understanding 2D Cross-Sections", "Inspector de cortes 2D"),
-			  28.0, 36.0,
-			  tr("3D Suzanne with projected cyan cutting plane paired with live 2D slice and legend.",
-			     "Suzanne 3D con plano de corte cian proyectado junto al corte 2D y su leyenda.") },
+			  "Reading 2D Cross-Sections",
+			  26.0, 34.0,
+			  "3D Suzanne with projected cyan cutting plane paired with live 2D slice and legend." },
 			{ 4, "sponza_compare",
-			  tr("Model 1: Sponza (Exact vs Shell)", "Modelo 1: Sponza (Exact vs Shell)"),
-			  36.0, 48.0,
-			  tr("Real-time wall-clock race: JfaVoxelShell (21.19 ms) vs ExactBaseline (10.03 s); pure SDF fades to textured PBR with moving sun.",
-			     "Carrera en tiempo real: JfaVoxelShell (21,19 ms) frente a ExactBaseline (10,03 s); transición a malla PBR con barrido solar.") },
+			  "Model 1: Sponza (Exact vs Shell)",
+			  34.0, 46.0,
+			  "Real-time 1:1 timing race: JfaVoxelShell (21.19 ms) vs ExactBaseline (10.03 s); pure SDF crossfades to textured PBR with moving sun." },
 			{ 5, "suzanne_3way",
-			  tr("Model 2: Suzanne (3-Way Compare)", "Modelo 2: Suzanne (comparativa triple)"),
-			  48.0, 60.0,
-			  tr("ExactBaseline vs JfaVoxelShell vs JfaGBufferSplat in 3D and 2D error heatmaps with time bars.",
-			     "ExactBaseline frente a JfaVoxelShell y JfaGBufferSplat en 3D y mapas de error 2D con barras de tiempo.") },
+			  "Model 2: Suzanne (3-Way Compare)",
+			  46.0, 58.0,
+			  "ExactBaseline vs JfaVoxelShell vs JfaGBufferSplat in 3D and 2D error heatmaps with time bars." },
 			{ 6, "moving_mesh",
-			  tr("Live Camera vs Exact (MovingMesh)", "Captura desde cámara frente a exacta (MovingMesh)"),
-			  60.0, 70.0,
-			  tr("Sunlit 10 s MovingMesh pass showing Suzanne and her soft shadow across the entire courtyard.",
-			     "Recorrido iluminado de 10 s de MovingMesh con Suzanne y su sombra suave sobre el atrio.") },
+			  "Live Camera vs Exact (MovingMesh)",
+			  58.0, 68.0,
+			  "Sunlit 10 s MovingMesh pass showing Suzanne and soft shadows across the 180-deg turn." },
 			{ 7, "box_compare",
-			  tr("Model 3: Deforming Box (Live G-Buffer)", "Modelo 3: Oclusor deformable (G-Buffer de cámara)"),
-			  70.0, 80.0,
-			  tr("Full 8 s vertex deformation cycle with sunlit shadow and live camera G-buffer callout.",
-			     "Ciclo de deformación de 8 s con sombra iluminada y tarjeta de coste del G-Buffer de cámara.") },
+			  "Model 3: Deforming Occluder (StretchingBox)",
+			  68.0, 78.0,
+			  "Full 8 s vertex-shader deformation cycle with live camera G-Buffer cost card." },
 			{ 8, "summary",
-			  tr("Benchmark Summary & Method Guide", "Resumen y guía de selección"),
-			  80.0, 90.0,
-			  tr("Log-scale GPU build times (incl. 12-tri cube) and 3 method selection cards.",
-			     "Tiempos medianos en GPU (escala logarítmica, incl. cubo de 12 triángulos) y 3 tarjetas de selección.") },
+			  "Benchmark Summary & Method Guide",
+			  78.0, 90.0,
+			  "3-method log-scale GPU build times (with broken-interior callout), 4 method verdict cards, and VRAM trade-off." },
 			{ 9, "credits",
-			  tr("End Card and Credits", "Portada final y créditos"),
+			  "End Card and Credits",
 			  90.0, 96.0,
-			  tr("Thesis title, author, stack, repository, third-party credits, fade to black.",
-			     "Título del TFM, autor, tecnologías, repositorio, recursos de terceros y fundido a negro.") },
+			  "Thesis title, author, stack, repository, third-party credits, fade to black." },
 		};
 
 		m_keyframes = {
-			{ 40.0, "01_sponza_race_3d.png" },
-			{ 46.8, "02_sponza_race_pbr_sun.png" },
-			{ 50.5, "03_suzanne_3way_3d.png" },
-			{ 56.5, "04_suzanne_3way_err.png" },
-			{ 61.5, "05_moving_shadow_early.png" },
-			{ 64.5, "06_moving_shadow_turn.png" },
-			{ 68.0, "07_moving_shadow_late.png" },
-			{ 72.0, "08_box_shadow_pbr.png" },
-			{ 75.5, "09_box_shadow_wipe.png" },
-			{ 77.8, "10_box_full_sdf.png" },
-			{ 86.0, "11_summary.png" },
+			{ 2.0,  "00_title.png" },
+			{ 6.0,  "01a_sponza_pbr.png" },
+			{ 9.5,  "01b_sponza_split.png" },
+			{ 14.0, "01c_sponza_sdf.png" },
+			{ 21.5, "02_jfa_step.png" },
+			{ 30.0, "03_slice_explainer.png" },
+			{ 34.2, "04_sponza_race_start.png" },
+			{ 35.5, "04_sponza_race_35s.png" },
+			{ 44.5, "04_sponza_race_pbr_end.png" },
+			{ 48.0, "05a_suzanne_3way_3d.png" },
+			{ 53.5, "05b_suzanne_3way_err.png" },
+			{ 62.5, "06_moving_suzanne.png" },
+			{ 73.5, "07_stretching_box.png" },
+			{ 84.0, "08_summary.png" },
+			{ 92.5, "09_credits.png" },
 		};
 	}
 
@@ -386,13 +378,15 @@ namespace trailer
 			// Raise temporal alpha on the PBR view so moving sun shadows respond quickly.
 			m_pipelineB.getConfig().temporalAlpha = 0.12f;
 
-			applyCameraLookAt(m_camA, glm::vec3(-6.2f, 2.30f, 0.0f), glm::vec3(2.2f, 1.90f, 0.0f), 48.0f);
+			// Start on the open central courtyard axis (z = 0), clear of walls and columns.
+			applyCameraLookAt(m_camA, glm::vec3(-6.0f, 3.35f, 0.0f), glm::vec3(2.5f, 1.95f, 0.0f), 48.0f);
 			warmUp(m_pipelineA, m_camA, m_activeSceneA, 44, 0.0);
 
 			// Warm up the PBR pipeline at the parked camera pose where the crossfade begins.
-			applyCameraLookAt(m_camA, glm::vec3(-5.0f, 2.25f, 0.0f), glm::vec3(2.2f, 1.90f, 0.0f), 48.0f);
+			applyCameraLookAt(m_camA, glm::vec3(-4.8f, 3.05f, 0.0f), glm::vec3(2.5f, 1.95f, 0.0f), 48.0f);
 			warmUp(m_pipelineB, m_camA, m_activeSceneB, 44, 0.0);
-			applyCameraLookAt(m_camA, glm::vec3(-6.2f, 2.30f, 0.0f), glm::vec3(2.2f, 1.90f, 0.0f), 48.0f);
+
+			applyCameraLookAt(m_camA, glm::vec3(-6.0f, 3.35f, 0.0f), glm::vec3(2.5f, 1.95f, 0.0f), 48.0f);
 			break;
 		}
 
@@ -550,10 +544,10 @@ namespace trailer
 			renderSubframes(m_pipelineA, m_camA, m_activeSceneA, m_dynClock);
 			renderSubframes(m_pipelineB, m_camA, m_activeSceneB, m_dynClock);
 
-			const bool inSplit = (localTime >= 4.0f && localTime < 8.5f);
-			const bool fullSdf = (localTime >= 8.5f);
+			const bool inSplit = (localTime >= 3.5f && localTime < 7.5f);
+			const bool fullSdf = (localTime >= 7.5f);
 			float splitPos = 1.0f;
-			if (localTime < 4.0f)
+			if (localTime < 3.5f)
 			{
 				comp.mode = 1;
 				comp.fade = edgeFade;
@@ -561,9 +555,9 @@ namespace trailer
 			}
 			else if (inSplit)
 			{
-				if (localTime < 5.5f) splitPos = lerpF(1.0f, 0.50f, easeInOutCubic((localTime - 4.0f) / 1.5f));
-				else if (localTime < 7.0f) splitPos = 0.50f;
-				else splitPos = lerpF(0.50f, 0.0f, easeInOutCubic((localTime - 7.0f) / 1.5f));
+				if (localTime < 4.8f) splitPos = lerpF(1.0f, 0.50f, easeInOutCubic((localTime - 3.5f) / 1.3f));
+				else if (localTime < 6.2f) splitPos = 0.50f;
+				else splitPos = lerpF(0.50f, 0.0f, easeInOutCubic((localTime - 6.2f) / 1.3f));
 				comp.mode = 2;
 				comp.splitPos = splitPos;
 				comp.fade = edgeFade;
@@ -579,37 +573,35 @@ namespace trailer
 			overlay.beginFrame();
 			if (inSplit)
 			{
-				const float ba = clamp01(easeOutCubic((localTime - 4.0f) / 0.35f) * (1.0f - easeOutCubic((localTime - 8.15f) / 0.35f)));
+				const float ba = clamp01(easeOutCubic((localTime - 3.5f) / 0.35f) * (1.0f - easeOutCubic((localTime - 7.15f) / 0.35f)));
 				overlay.drawTopSplitBadges(
-					tr("PBR MESH + SDF SHADOWS", "MALLA PBR + SOMBRAS SDF"),
-					tr("PURE 3D SDF VOLUME + BOUNDS", "VOLUMEN SDF 3D PURO + LÍMITES"),
+					"PBR MESH + SDF SHADOWS",
+					"PURE 3D SDF VOLUME + BOUNDS",
 					splitPos, ba);
 			}
 			else if (fullSdf)
 			{
-				const float ba = clamp01(easeOutCubic((localTime - 8.5f) / 0.35f) * (1.0f - easeOutCubic((localTime - 13.6f) / 0.4f)));
-				overlay.drawTopSplitBadges("", tr("PURE 3D SDF VOLUME + BOUNDS", "VOLUMEN SDF 3D PURO + LÍMITES"), 0.0f, ba);
+				const float ba = clamp01(easeOutCubic((localTime - 7.5f) / 0.35f) * (1.0f - easeOutCubic((localTime - 11.4f) / 0.4f)));
+				overlay.drawTopSplitBadges("", "PURE 3D SDF VOLUME + BOUNDS", 0.0f, ba);
 			}
 
-			if (localTime < 8.4f)
+			if (localTime < 7.4f)
 			{
-				const float ltA = lowerThirdAlpha(localTime, 8.4f, 0.45f, 0.45f);
+				const float ltA = lowerThirdAlpha(localTime, 7.4f, 0.45f, 0.45f);
 				overlay.drawLowerThird(
-					tr("01 · THE GOAL", "01 · EL OBJETIVO"),
-					tr("Real-Time Lighting with Volumetric Distance Fields", "Iluminación global interactiva con campos de distancia"),
-					tr("Crytek Sponza (262,266 tris)  ·  128³ static SDF + 48³ dynamic volume",
-					   "Crytek Sponza (262 266 tris)  ·  SDF estático 128³ + volumen dinámico 48³"),
+					"01 · THE GOAL",
+					"Interactive Lighting with Volumetric Distance Fields",
+					"Crytek Sponza (262,266 tris)  ·  PBR + 128³ SDF: 5.08 ms (197 FPS eq. at 960×540)",
 					ltA,
 					(1.0f - ltA) * 18.0f);
 			}
 			else
 			{
-				const float ltA = lowerThirdAlpha(localTime - 8.4f, duration - 8.4f, 0.35f, 0.50f);
+				const float ltA = lowerThirdAlpha(localTime - 7.4f, duration - 7.4f, 0.35f, 0.50f);
 				overlay.drawLowerThird(
-					tr("01 · UNDER THE HOOD", "01 · TRAZADO SOBRE VOLUMEN"),
-					tr("Entire Scene Traced from 3D Distance Textures", "Escena completa trazada sobre texturas 3D de distancia"),
-					tr("5.08 ms GPU (197 FPS eq. at 960×540)  ·  1-SPP Path Tracing + SVGF",
-					   "5,08 ms GPU (197 FPS eq. a 960×540)  ·  Path Tracing 1 SPP + SVGF"),
+					"01 · UNDER THE HOOD",
+					"128³ Distance Volume Powers Shadows & Indirect Rays",
+					"Pure SDF mode: 3.44 ms (291 FPS eq. at 960×540)  ·  PBR mesh keeps fine visual detail",
 					ltA,
 					(1.0f - ltA) * 18.0f);
 			}
@@ -682,18 +674,17 @@ namespace trailer
 
 			overlay.beginFrame();
 			overlay.drawTopBar(
-				tr("02 · READING 2D CROSS-SECTIONS", "02 · INSPECTOR DE CORTES 2D"),
-				tr("HORIZONTAL SLICE THROUGH SUZANNE (128³)", "CORTE HORIZONTAL (XZ) DE SUZANNE (128³)"),
+				"02 · READING 2D CROSS-SECTIONS",
+				"HORIZONTAL SLICE THROUGH SUZANNE (128³)",
 				edgeFade);
 			char sliceBadge[48];
 			std::snprintf(sliceBadge, sizeof(sliceBadge), "Y = %.2f", slicePos);
-			localizeDecimal(sliceBadge);
 			overlay.drawPanelHeader(leftX0 / 1920.0f, leftX1 / 1920.0f, 148.0f,
-				tr("3D VOLUMETRIC SDF  (CUTTING PLANE)", "SDF VOLUMÉTRICO 3D  (PLANO DE CORTE)"),
-				tr("BOUNDS ON", "LÍMITES ACT."),
+				"3D VOLUMETRIC SDF  (CUTTING PLANE)",
+				"BOUNDS ON",
 				edgeFade, true);
 			overlay.drawPanelHeader(rightX0 / 1920.0f, rightX1 / 1920.0f, 148.0f,
-				tr("2D CROSS-SECTION  (SIGNED DISTANCE)", "CORTE 2D  (ISOLÍNEAS Y SIGNO)"),
+				"2D CROSS-SECTION  (SIGNED DISTANCE)",
 				sliceBadge, edgeFade, true);
 
 			overlay.drawSlicePlaneOverlay(
@@ -713,11 +704,14 @@ namespace trailer
 		case 4: // Model 1: Sponza (262,266 tris) — ExactBaseline vs JfaVoxelShell timing race
 		{
 			const float camT = clamp01(localTime / 5.0f);
-			const glm::vec3 camPos = lerpV(glm::vec3(-6.2f, 2.30f, 0.0f), glm::vec3(-5.0f, 2.25f, 0.0f), easeInOutCubic(camT));
-			applyCameraLookAt(m_camA, camPos, glm::vec3(2.2f, 1.90f, 0.0f), 48.0f);
+			const glm::vec3 camPos = lerpV(
+				glm::vec3(-6.0f, 3.35f, 0.0f),
+				glm::vec3(-4.8f, 3.05f, 0.0f),
+				easeInOutCubic(camT));
+			applyCameraLookAt(m_camA, camPos, glm::vec3(2.5f, 1.95f, 0.0f), 48.0f);
 
-			const float texBlend = easeInOutCubic(clamp01((localTime - 5.0f) / 1.4f));
-			const float lt = clamp01((localTime - 6.0f) / 6.0f);
+			const float texBlend = easeInOutCubic(clamp01((localTime - 5.0f) / 1.2f));
+			const float lt = clamp01((localTime - 5.8f) / 6.2f);
 			const float sx = (lt < 0.45f)
 				? lerpF(0.14f, -0.32f, easeInOutCubic(lt / 0.45f))
 				: lerpF(-0.32f, 0.36f, easeInOutCubic((lt - 0.45f) / 0.55f));
@@ -755,7 +749,7 @@ namespace trailer
 
 			comp.mode = 3;
 			comp.rectA = glRectFromImGui(x0A, panelTop, x1A, panelTop + panelH, 1920, 1080);
-			comp.rectB = glm::vec4(0.0f); // Hide empty second panel; timing race renders in right column.
+			comp.rectB = glm::vec4(0.0f);
 			comp.uvCropA = computeAspectCrop(m_renderWidth, m_renderHeight, (x1A - x0A) / panelH);
 			comp.panelABlend = texBlend;
 			comp.fade = edgeFade;
@@ -763,40 +757,44 @@ namespace trailer
 
 			overlay.beginFrame();
 			overlay.drawTopBar(
-				tr("03 · MODEL 1: CRYTEK SPONZA (262,266 TRIS)", "03 · MODELO 1: CRYTEK SPONZA (262 266 TRIS)"),
-				tr("EXACT BASELINE vs TRIANGLE SHELL (128³)", "EXACT BASELINE vs VOXELIZACIÓN DE TRIÁNGULOS (128³)"),
+				"03 · MODEL 1: CRYTEK SPONZA (262,266 TRIS)",
+				"EXACT BASELINE vs TRIANGLE SHELL (128³)",
 				edgeFade);
 			if (texBlend >= 0.5f)
 			{
 				overlay.drawPanelHeader(x0A / 1920.0f, x1A / 1920.0f, 170.0f,
-					tr("PBR MESH + JfaVoxelShell SHADOWS", "MALLA PBR + SOMBRAS JfaVoxelShell"),
-					tr("DYNAMIC SUN SWEEP", "BARRIDO SOLAR DINÁMICO"),
+					"PBR MESH + JfaVoxelShell SHADOWS",
+					"DYNAMIC SUN SWEEP",
 					edgeFade, true);
 			}
 			else
 			{
 				overlay.drawPanelHeader(x0A / 1920.0f, x1A / 1920.0f, 170.0f,
-					tr("JfaVoxelShell  ·  PURE 3D SDF ATRIUM", "JfaVoxelShell  ·  ATRIO EN SDF 3D PURO"),
-					tr("128³ UNSIGNED", "128³ SIN SIGNO"),
+					"JfaVoxelShell  ·  PURE 3D SDF ATRIUM",
+					"128³ UNSIGNED (17.74 ms)",
 					edgeFade, true);
 			}
 			overlay.drawSponzaTimingRace(localTime, 1196.0f, 1848.0f, 210.0f, 810.0f, edgeFade);
 			overlay.drawCenteredCaption(
-				tr("Triangle shell finishes in 21.19 ms (signed) while ExactBaseline takes 10,030 ms on the same GPU",
-				   "JfaVoxelShell termina en 21,19 ms (con signo) frente a 10 030 ms en ExactBaseline"),
+				"JfaVoxelShell finishes in 21.19 ms (signed) / 17.74 ms (unsigned) vs. 10,030 ms / 4,304 ms Exact*",
 				910.0f,
 				edgeFade);
 			overlay.endFrame();
 			break;
 		}
 
-		case 5: // Model 2: Suzanne 3-way (ExactBaseline vs JfaVoxelShell vs JfaGBufferSplat)
+		case 5: // Model 2: Suzanne 3-way (5A 3D, 5B 2D error)
 		{
-			const bool slicePhase = (localTime >= 4.0f);
 			const float x0[3] = { 64.0f, 680.0f, 1296.0f };
 			const float x1[3] = { 624.0f, 1240.0f, 1856.0f };
+			const float panelTop = 176.0f;
+			const float panelSize = 560.0f;
+			const float switchFade = (localTime < 4.0f)
+				? (1.0f - easeInOutCubic((localTime - 3.65f) / 0.35f))
+				: easeOutCubic((localTime - 4.0f) / 0.35f);
+			const float contentAlpha = edgeFade * switchFade;
 
-			if (!slicePhase)
+			if (localTime < 4.0f)
 			{
 				const float st = localTime / 4.0f;
 				const float ang = glm::radians(lerpF(-7.0f, 7.0f, easeInOutCubic(st)));
@@ -811,18 +809,16 @@ namespace trailer
 				renderSubframes(m_pipelineB, m_camA, m_activeSceneB, m_dynClock);
 				renderSubframes(m_pipelineC, m_camA, m_activeSceneC, m_dynClock);
 
-				const float panelTop = 200.0f;
-				const float panelH = 490.0f;
-				const glm::vec4 crop = computeAspectCrop(m_renderWidth, m_renderHeight, 560.0f / panelH);
+				const glm::vec4 crop = computeAspectCrop(m_renderWidth, m_renderHeight, 1.0f);
 
 				comp.mode = 5;
-				comp.rectA = glRectFromImGui(x0[0], panelTop, x1[0], panelTop + panelH, 1920, 1080);
-				comp.rectB = glRectFromImGui(x0[1], panelTop, x1[1], panelTop + panelH, 1920, 1080);
-				comp.rectC = glRectFromImGui(x0[2], panelTop, x1[2], panelTop + panelH, 1920, 1080);
+				comp.rectA = glRectFromImGui(x0[0], panelTop, x1[0], panelTop + panelSize, 1920, 1080);
+				comp.rectB = glRectFromImGui(x0[1], panelTop, x1[1], panelTop + panelSize, 1920, 1080);
+				comp.rectC = glRectFromImGui(x0[2], panelTop, x1[2], panelTop + panelSize, 1920, 1080);
 				comp.uvCropA = crop;
 				comp.uvCropB = crop;
 				comp.uvCropC = crop;
-				comp.fade = edgeFade;
+				comp.fade = contentAlpha;
 				compositor.renderComposite(comp,
 					&m_pipelineA.getOutputTexture(),
 					&m_pipelineB.getOutputTexture(),
@@ -830,22 +826,19 @@ namespace trailer
 
 				overlay.beginFrame();
 				overlay.drawTopBar(
-					tr("03 · MODEL 2: SUZANNE (3,936 TRIS)", "03 · MODELO 2: SUZANNE (3 936 TRIS)"),
-					tr("EXACT vs TRIANGLE SHELL vs 6-VIEW ATLAS (128³)", "EXACT vs VOXELIZACIÓN vs ATLAS 6 VISTAS (128³)"),
+					"03 · MODEL 2: SUZANNE (3,936 TRIS)",
+					"EXACT vs TRIANGLE SHELL vs 6-VIEW ATLAS (128³)",
 					edgeFade);
-				overlay.drawPanelHeader(x0[0] / 1920.0f, x1[0] / 1920.0f, 160.0f, "EXACT BASELINE", "REF", edgeFade, true);
-				overlay.drawPanelHeader(x0[1] / 1920.0f, x1[1] / 1920.0f, 160.0f,
-					tr("TRIANGLE SHELL", "JfaVoxelShell"),
-					tr("MAE 0.008 Δx", "MAE 0,008 Δx"), edgeFade, true);
-				overlay.drawPanelHeader(x0[2] / 1920.0f, x1[2] / 1920.0f, 160.0f,
-					tr("6-VIEW ATLAS", "ATLAS 6 VISTAS"),
-					tr("MAE 0.035 Δx", "MAE 0,035 Δx"), edgeFade, false);
-				overlay.drawTripleTimeBars(x0, x1, 738.0f, localTime / 1.4f, edgeFade);
+				overlay.drawPanelHeader(x0[0] / 1920.0f, x1[0] / 1920.0f, 138.0f, "EXACT BASELINE", "REF", contentAlpha, true);
+				overlay.drawPanelHeader(x0[1] / 1920.0f, x1[1] / 1920.0f, 138.0f,
+					"JfaVoxelShell", "MAE 0.008 Δx", contentAlpha, true);
+				overlay.drawPanelHeader(x0[2] / 1920.0f, x1[2] / 1920.0f, 138.0f,
+					"6-VIEW ATLAS", "MAE 0.035 Δx", contentAlpha, false);
+				overlay.drawTripleTimeBars(x0, x1, 768.0f, localTime / 1.4f, edgeFade);
 				overlay.drawCenteredCaption(
-					tr("All three produce similar exterior silhouettes — cross-sections reveal concave interior differences",
-					   "Los tres generan siluetas similares — los cortes 2D revelan diferencias en concavidades"),
-					886.0f,
-					edgeFade);
+					"All three produce similar exterior silhouettes — cross-sections reveal concave interior differences",
+					912.0f,
+					contentAlpha);
 				overlay.endFrame();
 			}
 			else
@@ -869,8 +862,6 @@ namespace trailer
 				renderSubframes(m_pipelineB, m_camA, m_activeSceneB, m_dynClock);
 				renderSubframes(m_pipelineC, m_camA, m_activeSceneC, m_dynClock);
 
-				const float panelTop = 176.0f;
-				const float panelSize = 560.0f;
 				const glm::vec4 sqCrop = computeSliceSquareCrop(m_renderWidth, m_renderHeight);
 
 				comp.mode = 5;
@@ -880,7 +871,7 @@ namespace trailer
 				comp.uvCropA = sqCrop;
 				comp.uvCropB = sqCrop;
 				comp.uvCropC = sqCrop;
-				comp.fade = edgeFade;
+				comp.fade = contentAlpha;
 				compositor.renderComposite(comp,
 					&m_pipelineA.getOutputTexture(),
 					&m_pipelineB.getOutputTexture(),
@@ -889,26 +880,21 @@ namespace trailer
 				overlay.beginFrame();
 				char badge[48];
 				std::snprintf(badge, sizeof(badge), "Y = %.2f", slicePos);
-				localizeDecimal(badge);
 				overlay.drawTopBar(
-					tr("03 · MODEL 2: SUZANNE  ·  GROUND TRUTH vs |ERROR|", "03 · MODELO 2: SUZANNE  ·  REFERENCIA vs |ERROR|"),
+					"03 · MODEL 2: SUZANNE  ·  GROUND TRUTH vs |ERROR|",
 					badge, edgeFade);
 				overlay.drawPanelHeader(x0[0] / 1920.0f, x1[0] / 1920.0f, 138.0f,
-					tr("EXACT (ISOLINES)", "EXACT (ISOLÍNEAS)"),
-					tr("GROUND TRUTH", "REFERENCIA"), edgeFade, true);
+					"EXACT (ISOLINES)", "GROUND TRUTH", contentAlpha, true);
 				overlay.drawPanelHeader(x0[1] / 1920.0f, x1[1] / 1920.0f, 138.0f,
-					tr("|SHELL − EXACT|", "|JfaVoxelShell − EXACT|"),
-					tr("MAE 0.0080 Δx", "MAE 0,0080 Δx"), edgeFade, true);
+					"|SHELL − EXACT|", "MAE 0.0080 Δx", contentAlpha, true);
 				overlay.drawPanelHeader(x0[2] / 1920.0f, x1[2] / 1920.0f, 138.0f,
-					tr("|6-VIEW − EXACT|", "|ATLAS 6 VISTAS − EXACT|"),
-					tr("MAE 0.0351 Δx", "MAE 0,0351 Δx"), edgeFade, false);
+					"|6-VIEW − EXACT|", "MAE 0.0351 Δx", contentAlpha, false);
 				overlay.drawTripleTimeBars(x0, x1, 768.0f, 1.0f, edgeFade);
-				overlay.drawErrorColorbar(560.0f, 1120.0f, 888.0f, edgeFade);
+				overlay.drawErrorColorbar(560.0f, 1120.0f, 888.0f, contentAlpha);
 				overlay.drawCenteredCaption(
-					tr("Triangle shell matches Exact 18.1× faster  ·  6-view atlas misses concave eye sockets",
-					   "JfaVoxelShell iguala la referencia 18,1× más rápido  ·  El atlas omite las cuencas oculares"),
+					"JfaVoxelShell closely approximates Exact (MAE 0.008 Δx, 18.1× faster)  ·  6-view atlas misses occluded eye sockets",
 					972.0f,
-					edgeFade);
+					contentAlpha);
 				overlay.endFrame();
 			}
 			break;
@@ -937,18 +923,15 @@ namespace trailer
 
 			overlay.beginFrame();
 			overlay.drawTopSplitBadges(
-				tr("LIVE CAMERA CAPTURE  (0.281 ms · 89.9% Skipped)", "CAPTURA DESDE CÁMARA (0,281 ms · 89,9 % omitido)"),
-				tr("EXACT 48³ REFERENCE SHADOWS", "SOMBRAS DE REFERENCIA EXACTA 48³"),
+				"LIVE CAMERA CAPTURE  (0.281 ms)",
+				"EXACT 48³ REFERENCE SHADOWS",
 				splitPos,
 				clamp01(easeOutCubic(localTime / 0.35f)));
 			const float ltA = lowerThirdAlpha(localTime, duration, 0.4f, 0.5f);
 			overlay.drawLowerThird(
-				tr("04 · DYNAMIC RIGID MESH  ·  MOVING SUZANNE (48³ R16F)",
-				   "04 · OBJETO MÓVIL (MovingMesh)  ·  SUZANNE (48³ GL_R16F)"),
-				tr("Live Camera Capture Matches Exact Shadows at 0.281 ms",
-				   "La captura desde cámara iguala las sombras exactas en 0,281 ms"),
-				tr("1.68% of 60 FPS budget  ·  Persistent seeds skip 89.9% of propagation (Cycle 2)",
-				   "1,68 % del frame budget (60 FPS)  ·  Semillas persistentes omiten el 89,9 % (ciclo 2)"),
+				"04 · DYNAMIC RIGID MESH  ·  MOVING SUZANNE (48³ GL_R16F)",
+				"Live Camera Capture Replicates Exact Shadows in 0.281 ms",
+				"1.68% of 60 FPS budget  ·  Persistent local seeds skip JFA in 89.9% of Cycle 2 frames",
 				ltA,
 				(1.0f - ltA) * 16.0f);
 			overlay.endFrame();
@@ -962,7 +945,7 @@ namespace trailer
 			renderSubframes(m_pipelineA, m_camA, m_activeSceneA, m_dynClock, m_boxSubframes);
 			renderSubframes(m_pipelineB, m_camA, m_activeSceneB, m_dynClock, m_boxSubframes);
 
-			const bool inWipe = (localTime >= 3.5f && localTime < 8.4f);
+			const bool inWipe = (localTime >= 3.5f);
 			float splitPos = 1.0f;
 			if (localTime < 3.5f)
 			{
@@ -980,38 +963,29 @@ namespace trailer
 				comp.fade = edgeFade;
 				compositor.renderComposite(comp, &m_pipelineA.getOutputTexture(), &m_pipelineB.getOutputTexture());
 			}
-			else if (localTime < 8.4f)
+			else
 			{
 				splitPos = 0.0f;
 				comp.mode = 1;
 				comp.fade = edgeFade;
 				compositor.renderComposite(comp, &m_pipelineB.getOutputTexture(), nullptr);
 			}
-			else
-			{
-				comp.mode = 1;
-				comp.fade = edgeFade;
-				compositor.renderComposite(comp, &m_pipelineA.getOutputTexture(), nullptr);
-			}
 
 			overlay.beginFrame();
 			if (inWipe)
 			{
-				const float ba = clamp01(easeOutCubic((localTime - 3.5f) / 0.35f) * (1.0f - easeOutCubic((localTime - 8.1f) / 0.30f)));
+				const float ba = clamp01(easeOutCubic((localTime - 3.5f) / 0.35f) * (1.0f - easeOutCubic((localTime - 9.4f) / 0.40f)));
 				overlay.drawTopSplitBadges(
-					tr("PBR MESH + DYNAMIC SHADOW", "MALLA PBR + SOMBRA DINÁMICA"),
-					tr("LIVE 48³ SDF VOLUME + BOUNDS", "VOLUMEN SDF 48³ DESDE CÁMARA + LÍMITES"),
+					"PBR MESH + DYNAMIC SHADOW",
+					"LIVE 48³ SDF VOLUME + BOUNDS",
 					splitPos, ba);
 			}
-			overlay.drawLiveCameraOnlyCard(1360.0f, 1856.0f, 118.0f, edgeFade);
+			overlay.drawLiveCameraOnlyCard(1320.0f, 1856.0f, 132.0f, edgeFade);
 			const float ltA = lowerThirdAlpha(localTime, duration, 0.4f, 0.55f);
 			overlay.drawLowerThird(
-				tr("04 · MODEL 3: DEFORMING BOX (VERTEX SHADER)",
-				   "04 · MODELO 3: OCLUSOR DEFORMABLE (StretchingBox)"),
-				tr("Live Camera G-Buffer Tracks Per-Frame Deformation",
-				   "El G-Buffer de cámara captura la deformación en cada fotograma"),
-				tr("JfaCameraGBuffer 48³ R16F  ·  0.194 ms Median Rebuild (1.16% of 60 FPS Budget)",
-				   "JfaCameraGBuffer 48³ GL_R16F  ·  Mediana de 0,194 ms (1,16 % del frame budget)"),
+				"04 · MODEL 3: DEFORMING OCCLUDER (StretchingBox)",
+				"Live Camera G-Buffer Tracks Per-Frame Deformation",
+				"JfaCameraGBuffer 48³ GL_R16F  ·  0.194 ms median (reuses field during holds)",
 				ltA,
 				(1.0f - ltA) * 18.0f);
 			overlay.endFrame();
@@ -1053,44 +1027,6 @@ namespace trailer
 		{
 			throw std::runtime_error("Cannot write cue sheet: " + path);
 		}
-		if (m_lang == Language::Es)
-		{
-			out << "# Guion de sincronización musical del tráiler (120 BPM)\n\n";
-			out << "- **Duración total**: 96,0 s (192 pulsos, 48 compases en 4/4)\n";
-			out << "- **Duración de compás**: 2,0 s | **Duración de pulso**: 0,5 s\n";
-			out << "- **Salida**: `out/damaca_Trailer_ES.mp4` (1920x1080, " << m_fps << " fps, H.264 sin audio)\n\n";
-			out << "| Plano | Inicio (s) | Fin (s) | Compases | Pulsos | Acción visual |\n";
-			out << "| :--- | ---: | ---: | :---: | :---: | :--- |\n";
-			for (const auto& shot : m_shots)
-			{
-				const int startBar = static_cast<int>(std::round(shot.startSec / kBarSec)) + 1;
-				const int endBar = static_cast<int>(std::round(shot.endSec / kBarSec));
-				const int startBeat = static_cast<int>(std::round(shot.startSec * (kBpm / 60.0))) + 1;
-				const int endBeat = static_cast<int>(std::round(shot.endSec * (kBpm / 60.0)));
-				out << "| " << shot.index << " — " << shot.title
-					<< " | " << shot.startSec
-					<< " | " << shot.endSec
-					<< " | " << startBar << "–" << endBar
-					<< " | " << startBeat << "–" << endBeat
-					<< " | " << shot.cueNote << " |\n";
-			}
-			out << "\n## Puntos clave de sincronización\n\n";
-			out << "- **4,0 s (Compás 3, Pulso 9)**: Corte al recorrido por el atrio de Sponza.\n";
-			out << "- **8,0–12,5 s**: La cortina dividida se detiene al 50 %, se desplaza a la izquierda y muestra el SDF 3D puro (12,5–18,0 s).\n";
-			out << "- **18,0 s (Compás 10, Pulso 37)**: Diagrama de 4 pasos y animación JFA+1.\n";
-			out << "- **28,0 s (Compás 15, Pulso 57)**: Explicación de cortes 2D de Suzanne con plano de corte 3D.\n";
-			out << "- **36,0 s (Compás 19, Pulso 73)**: Modelo 1 (Sponza), carrera en tiempo real: JfaVoxelShell frente a ExactBaseline.\n";
-			out << "- **41,0 s**: La cámara se detiene; transición del SDF 3D puro a malla PBR con barrido solar.\n";
-			out << "- **46,0 s**: El reloj en tiempo real de ExactBaseline alcanza 10 030 ms (473,4× más lento).\n";
-			out << "- **48,0 s (Compás 25, Pulso 97)**: Modelo 2 (Suzanne), comparativa triple en 3D.\n";
-			out << "- **52,0 s (Compás 27, Pulso 105)**: Modelo 2 (Suzanne), cortes 2D y mapas de error.\n";
-			out << "- **60,0 s (Compás 31, Pulso 121)**: Malla rígida móvil (10 s), captura desde cámara frente a referencia exacta.\n";
-			out << "- **70,0 s (Compás 36, Pulso 141)**: Modelo 3 (oclusor deformable), G-Buffer de cámara.\n";
-			out << "- **80,0 s (Compás 41, Pulso 161)**: Resumen de resultados y guía de selección.\n";
-			out << "- **90,0 s (Compás 46, Pulso 181)**: Portada final y créditos.\n";
-			out << "- **94,8–96,0 s**: Fundido final a negro.\n";
-			return;
-		}
 		out << "# Trailer Music Cue Sheet (120 BPM)\n\n";
 		out << "- **Total duration**: 96.0 s (192 beats, 48 bars in 4/4)\n";
 		out << "- **Bar length**: 2.0 s | **Beat length**: 0.5 s\n";
@@ -1112,17 +1048,17 @@ namespace trailer
 		}
 		out << "\n## Key Sync Hits\n\n";
 		out << "- **4.0 s (Bar 3, Beat 9)**: Cut into Sponza atrium hero dolly.\n";
-		out << "- **8.0–12.5 s**: Split wipe pauses at 50%, moves left to 0%, holds full pure 3D SDF Sponza (12.5–18.0 s).\n";
-		out << "- **18.0 s (Bar 10, Beat 37)**: 4-step Mesh-to-SDF walkthrough & JFA+1 animation.\n";
-		out << "- **28.0 s (Bar 15, Beat 57)**: Suzanne 2D cross-section explainer with 3D cutting plane.\n";
-		out << "- **36.0 s (Bar 19, Beat 73)**: Model 1 (Sponza) real-time timing race: JfaVoxelShell vs ExactBaseline.\n";
-		out << "- **41.0 s**: Camera stops; pure 3D SDF crossfades to textured PBR with sweeping skylight sun.\n";
-		out << "- **46.0 s**: ExactBaseline real-time clock hits 10,030 ms (473.4× slower).\n";
-		out << "- **48.0 s (Bar 25, Beat 97)**: Model 2 (Suzanne) 3-way comparison in 3D.\n";
-		out << "- **52.0 s (Bar 27, Beat 105)**: Model 2 (Suzanne) 3-way cross-sections & error heatmaps.\n";
-		out << "- **60.0 s (Bar 31, Beat 121)**: Sunlit MovingMesh (10 s) Live Camera vs Exact Reference shadows.\n";
-		out << "- **70.0 s (Bar 36, Beat 141)**: Model 3 (Deforming Box) Live Camera G-Buffer.\n";
-		out << "- **80.0 s (Bar 41, Beat 161)**: Benchmark summary & method selection slide.\n";
+		out << "- **7.5–11.5 s**: Split wipe pauses at 50%, slides left to 0%, holds pure 128^3 SDF Sponza (11.5–16.0 s).\n";
+		out << "- **16.0 s (Bar 9, Beat 33)**: 4-step Mesh-to-SDF walkthrough & 7-pass 64x64 JFA+1 animation.\n";
+		out << "- **26.0 s (Bar 14, Beat 53)**: Suzanne 2D cross-section explainer with 3D cutting plane.\n";
+		out << "- **34.0 s (Bar 18, Beat 69)**: Model 1 (Sponza, open courtyard axis) real-time 1:1 timing race.\n";
+		out << "- **39.0 s**: Camera stops; pure 3D SDF crossfades to textured PBR with sweeping skylight sun.\n";
+		out << "- **44.0 s**: ExactBaseline real-time clock hits 10,030 ms (473.4× slower than JfaVoxelShell).\n";
+		out << "- **46.0 s (Bar 24, Beat 93)**: Shot 5A — Model 2 (Suzanne) 3-way 3D comparison.\n";
+		out << "- **50.0 s (Bar 26, Beat 101)**: Shot 5B — Model 2 (Suzanne) 3-way 2D error heatmaps.\n";
+		out << "- **58.0 s (Bar 30, Beat 117)**: Sunlit MovingMesh (10 s) Live Camera vs Exact Reference shadows.\n";
+		out << "- **68.0 s (Bar 35, Beat 137)**: Model 3 (StretchingBox) Live Camera G-Buffer.\n";
+		out << "- **78.0 s (Bar 40, Beat 157)**: 3-method benchmark chart, 4 method verdict cards & VRAM trade-off.\n";
 		out << "- **90.0 s (Bar 46, Beat 181)**: End title and credits.\n";
 		out << "- **94.8–96.0 s**: Final fade to black.\n";
 	}
