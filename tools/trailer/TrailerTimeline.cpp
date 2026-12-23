@@ -153,7 +153,7 @@ namespace trailer
 			{ 8, "summary",
 			  "Benchmark Summary & Method Guide",
 			  78.0, 90.0,
-			  "Log-scale GPU build times, 3 method selection cards, and H2 VRAM trade-off bar." },
+			  "3-method log-scale GPU build times (with broken-interior callout), 4 method verdict cards, and VRAM trade-off." },
 			{ 9, "credits",
 			  "End Card and Credits",
 			  90.0, 96.0,
@@ -1058,7 +1058,7 @@ namespace trailer
 		out << "- **50.0 s (Bar 26, Beat 101)**: Shot 5B — Model 2 (Suzanne) 3-way 2D error heatmaps.\n";
 		out << "- **58.0 s (Bar 30, Beat 117)**: Sunlit MovingMesh (10 s) Live Camera vs Exact Reference shadows.\n";
 		out << "- **68.0 s (Bar 35, Beat 137)**: Model 3 (StretchingBox) Live Camera G-Buffer.\n";
-		out << "- **78.0 s (Bar 40, Beat 157)**: Benchmark summary, selection cards & VRAM trade-off bar.\n";
+		out << "- **78.0 s (Bar 40, Beat 157)**: 3-method benchmark chart, 4 method verdict cards & VRAM trade-off.\n";
 		out << "- **90.0 s (Bar 46, Beat 181)**: End title and credits.\n";
 		out << "- **94.8–96.0 s**: Final fade to black.\n";
 	}

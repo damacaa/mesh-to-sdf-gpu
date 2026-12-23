@@ -27,6 +27,8 @@ namespace trailer
 		ImU32 colTextDim(float a) { return rgba(112, 126, 146, a); }
 		ImU32 colAccentCyan(float a) { return rgba(56, 189, 248, a); }
 		ImU32 colAccentAmber(float a) { return rgba(245, 158, 11, a); }
+		ImU32 colAccentEmerald(float a) { return rgba(52, 211, 153, a); }
+		ImU32 colAccentRed(float a) { return rgba(248, 113, 113, a); }
 		ImU32 colSurface(float a) { return rgba(10, 14, 21, a); }
 		ImU32 colSurfaceCard(float a) { return rgba(15, 20, 30, a); }
 		ImU32 colBorder(float a) { return rgba(226, 232, 240, a); }
@@ -978,7 +980,7 @@ namespace trailer
 		// Header block.
 		drawTopBar(
 			"05 · SUMMARY & METHOD SELECTION",
-			"AMD RADEON RX 9060 XT  ·  128³  ·  GL_R32F  ·  JFA+1",
+			"AMD RADEON RX 9060 XT  ·  CHAPTER 5 EVALUATION",
 			a);
 
 		const float titleY = s(98.0f);
@@ -986,53 +988,79 @@ namespace trailer
 			"When to Use Each SDF Generation Method");
 
 		dl->AddText(m_monoReg, m_monoReg->LegacySize * 0.90f, ImVec2(marginX, titleY + s(58.0f)), colTextMuted(a),
-			"GPU build time (log scale, ms) — Chapter 5 evaluation (*single chunked Z-slab run)");
+			"Static offline bake at 128³ (build once, reuse every frame — log scale)");
 
-		// Two-column layout: Left = log-scale paired horizontal bar chart, Right = 3 selection cards.
+		// Two-column layout: Left = 3-method log-scale chart, Right = 4 verdict cards.
 		const float colTop = s(212.0f);
-		const float leftW = contentW * 0.56f;
-		const float gapCol = s(56.0f);
+		const float leftW = contentW * 0.54f;
+		const float gapCol = s(48.0f);
 		const float rightX = marginX + leftW + gapCol;
 		const float rightW = contentW - leftW - gapCol;
 
-		// Left chart 3-color legend.
+		// Left chart 4-item legend matching right-hand card colors.
 		const float legY = colTop;
 		dl->AddRectFilled(ImVec2(marginX, legY + s(4.0f)), ImVec2(marginX + s(18.0f), legY + s(18.0f)), colBarBaseline(a), s(2.0f));
 		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(26.0f), legY), colTextMuted(a), "ExactBaseline");
-		dl->AddRectFilled(ImVec2(marginX + s(202.0f), legY + s(4.0f)), ImVec2(marginX + s(220.0f), legY + s(18.0f)), colAccentCyan(a), s(2.0f));
-		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(228.0f), legY), colTextPrimary(a), "JfaVoxelShell");
-		dl->AddRectFilled(ImVec2(marginX + s(404.0f), legY + s(4.0f)), ImVec2(marginX + s(422.0f), legY + s(18.0f)), colAccentAmber(a), s(2.0f));
-		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(430.0f), legY), colTextPrimary(a), "JfaGBufferSplat");
 
-		// Verified figures from docs/capitulos/05_resultados.tex (128^3, GL_R32F, JFA+1).
+		dl->AddRectFilled(ImVec2(marginX + s(192.0f), legY + s(4.0f)), ImVec2(marginX + s(210.0f), legY + s(18.0f)), colAccentCyan(a), s(2.0f));
+		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(218.0f), legY), colTextPrimary(a), "JfaVoxelShell");
+
+		dl->AddRectFilled(ImVec2(marginX + s(384.0f), legY + s(4.0f)), ImVec2(marginX + s(402.0f), legY + s(18.0f)), colAccentAmber(a), s(2.0f));
+		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(410.0f), legY), colTextPrimary(a), "JfaGBufferSplat (6-view)");
+
+		const ImVec2 hatchMin(marginX + s(696.0f), legY + s(4.0f));
+		const ImVec2 hatchMax(marginX + s(714.0f), legY + s(18.0f));
+		dl->AddRectFilled(hatchMin, hatchMax, rgba(248, 113, 113, 0.22f * a), s(2.0f));
+		dl->AddLine(ImVec2(hatchMin.x + s(2.0f), hatchMax.y - s(2.0f)), ImVec2(hatchMax.x - s(2.0f), hatchMin.y + s(2.0f)), colAccentRed(0.90f * a), std::max(1.0f, s(1.4f)));
+		dl->AddRect(hatchMin, hatchMax, colAccentRed(a), s(2.0f), 0, std::max(1.0f, s(1.0f)));
+		dl->AddText(m_monoSmall, m_monoSmall->LegacySize, ImVec2(marginX + s(722.0f), legY), colAccentRed(0.95f * a), "Not viable");
+
+		// Verified figures from docs/capitulos/05_resultados.tex (Table tab:res_matrix_time, 128^3, GL_R32F, JFA+1).
 		struct BenchRow
 		{
 			const char* name;
-			const char* tris;
+			const char* subtitle;
+			const char* winnerPill;
+			bool winnerCyan;
 			float exactMs;
-			float jfaMs;
-			const char* badge;
-			bool exactWins;
+			bool exactChunked;
+			float shellMs;
+			const char* shellNote;
+			float gbufMs;
+			bool gbufBroken;
 		};
-		const BenchRow rows[4] = {
-			{ "Sponza (Signed)*",   "262,266 tris",                   10029.861f, 21.189f, "473.4×",     false },
-			{ "Sponza (Unsigned)*", "262,266 tris",                   4304.301f,  17.743f, "242.6×",     false },
-			{ "Suzanne",            "3,936 tris",                     141.129f,   7.790f,  "18.1×",      false },
-			{ "Control Cube",       "12 tris · GBuffer (Shell: 33.97 ms)", 0.538f, 7.223f, "Exact wins", true  },
+		const BenchRow rows[3] = {
+			{ "Sponza (Signed)*", "262,266 tris · complex interior", "Best: Shell",   true,  10029.861f, true,  21.189f, nullptr,               8.211f, true  },
+			{ "Suzanne",          "3,936 tris · convex exterior",    "Both JFA fast", true,  141.129f,   false, 7.790f,  nullptr,               7.959f, false },
+			{ "Control Cube",     "12 tris · large triangles",       "Best: Exact",   false, 0.538f,     false, 33.971f, "· large-tri seeding", 7.223f, false },
 		};
 
-		// Log scale domain: 0.5 ms to 20,000 ms.
-		const float logMin = std::log10(0.5f);
-		const float logMax = std::log10(20000.0f);
+		auto formatMs = [](char* buf, size_t bufSize, float valueMs, bool chunked)
+		{
+			if (valueMs >= 1000.0f)
+				std::snprintf(buf, bufSize, chunked ? "%.1f s*" : "%.1f s", valueMs * 0.001f);
+			else if (valueMs >= 100.0f)
+				std::snprintf(buf, bufSize, "%.0f ms", valueMs);
+			else if (valueMs >= 1.0f)
+				std::snprintf(buf, bufSize, "%.1f ms", valueMs);
+			else
+				std::snprintf(buf, bufSize, "%.2f ms", valueMs);
+		};
+
+		// Log scale domain: 0.3 ms to 25,000 ms.
+		const float logMin = std::log10(0.3f);
+		const float logMax = std::log10(25000.0f);
 		const float barX0 = marginX;
-		const float barMaxW = leftW - s(138.0f);
-		const float chartStartY = colTop + s(54.0f);
-		const float rowStride = s(146.0f);
+		const float barMaxW = leftW - s(108.0f);
+		const float chartStartY = s(266.0f);
+		const float rowStride = s(206.0f);
+		const float barH = s(24.0f);
+		const float barGap = s(9.0f);
 
 		// Vertical log grid lines.
 		const float ticks[5] = { 1.0f, 10.0f, 100.0f, 1000.0f, 10000.0f };
 		const char* tickLabels[5] = { "1 ms", "10 ms", "100 ms", "1 s", "10 s" };
-		const float chartBottomY = chartStartY + rowStride * 3.0f + s(112.0f);
+		const float chartBottomY = s(828.0f);
 		for (int i = 0; i < 5; ++i)
 		{
 			const float frac = (std::log10(ticks[i]) - logMin) / (logMax - logMin);
@@ -1041,122 +1069,203 @@ namespace trailer
 			const float lw = m_monoSmall->CalcTextSizeA(m_monoSmall->LegacySize * 0.88f, FLT_MAX, 0.0f, tickLabels[i]).x;
 			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.88f, ImVec2(tx - lw * 0.5f, chartBottomY + s(10.0f)), colTextDim(a), tickLabels[i]);
 		}
+		dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.84f, ImVec2(barX0, s(866.0f)), colTextDim(a),
+			"*Single chunked Z-slab run  ·  Lower is faster");
 
-		for (int r = 0; r < 4; ++r)
+		for (int r = 0; r < 3; ++r)
 		{
 			const float rowDelay = 0.25f + 0.35f * static_cast<float>(r);
-			const float prog = easeOutQuint((localTime - rowDelay) / 1.4f);
+			const float prog = easeOutQuint((localTime - rowDelay) / 1.3f);
 			const float ry = chartStartY + rowStride * static_cast<float>(r);
 
-			dl->AddText(m_sansBold, m_sansBold->LegacySize * 0.86f, ImVec2(barX0, ry), colTextPrimary(a), rows[r].name);
-			const float nameW = m_sansBold->CalcTextSizeA(m_sansBold->LegacySize * 0.86f, FLT_MAX, 0.0f, rows[r].name).x;
-			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.90f, ImVec2(barX0 + nameW + s(14.0f), ry + s(5.0f)), colTextDim(a), rows[r].tris);
+			const float nameSize = m_sansBold->LegacySize * 0.84f;
+			dl->AddText(m_sansBold, nameSize, ImVec2(barX0, ry), colTextPrimary(a), rows[r].name);
+			const float nameW = m_sansBold->CalcTextSizeA(nameSize, FLT_MAX, 0.0f, rows[r].name).x;
+			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.88f, ImVec2(barX0 + nameW + s(14.0f), ry + s(5.0f)), colTextDim(a), rows[r].subtitle);
 
-			// ExactBaseline bar.
+			// Right-aligned row verdict pill on the row title line.
+			const float pillSize = m_monoBold->LegacySize * 0.74f;
+			const float pw = m_monoBold->CalcTextSizeA(pillSize, FLT_MAX, 0.0f, rows[r].winnerPill).x;
+			const float px1 = marginX + leftW;
+			const float px0 = px1 - pw - s(18.0f);
+			const float py0 = ry + s(1.0f);
+			const float py1 = py0 + s(24.0f);
+			const ImU32 pillCol = rows[r].winnerCyan ? colAccentCyan(a) : colTextPrimary(a);
+			const ImU32 pillFill = rows[r].winnerCyan ? rgba(56, 189, 248, 0.14f * a) : rgba(148, 163, 184, 0.18f * a);
+			const ImU32 pillBorder = rows[r].winnerCyan ? colAccentCyan(0.85f * a) : colBarBaseline(0.85f * a);
+			dl->AddRectFilled(ImVec2(px0, py0), ImVec2(px1, py1), pillFill, s(3.0f));
+			dl->AddRect(ImVec2(px0, py0), ImVec2(px1, py1), pillBorder, s(3.0f), 0, std::max(1.0f, s(1.0f)));
+			dl->AddText(m_monoBold, pillSize, ImVec2(px0 + s(9.0f), py0 + s(4.0f)), pillCol, rows[r].winnerPill);
+
+			const float textAlpha = a * clamp01(prog * 2.0f);
+			char valTxt[48];
+
+			// Bar 1: ExactBaseline.
+			const float b1y = ry + s(38.0f);
 			const float exactFrac = (std::log10(rows[r].exactMs) - logMin) / (logMax - logMin);
 			const float exactW = std::max(s(4.0f), exactFrac * barMaxW * prog);
-			const float b1y = ry + s(36.0f);
-			const float barH = s(24.0f);
 			dl->AddRectFilled(ImVec2(barX0, b1y), ImVec2(barX0 + barMaxW, b1y + barH), colSurfaceCard(0.70f * a), s(2.0f));
-			dl->AddRectFilled(ImVec2(barX0, b1y), ImVec2(barX0 + exactW, b1y + barH), colBarBaseline(0.78f * a), s(2.0f));
+			dl->AddRectFilled(ImVec2(barX0, b1y), ImVec2(barX0 + exactW, b1y + barH), colBarBaseline(0.82f * a), s(2.0f));
+			formatMs(valTxt, sizeof(valTxt), rows[r].exactMs * prog, rows[r].exactChunked && prog > 0.90f);
+			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.92f, ImVec2(barX0 + exactW + s(10.0f), b1y + s(3.0f)), colTextMuted(textAlpha), valTxt);
 
-			char exactTxt[48];
-			const float exactShown = rows[r].exactMs * prog;
-			if (rows[r].exactMs >= 1000.0f)
-			{
-				const int rounded = static_cast<int>(std::round(exactShown));
-				if (rounded >= 1000)
-					std::snprintf(exactTxt, sizeof(exactTxt), "%d,%03d ms", rounded / 1000, rounded % 1000);
-				else
-					std::snprintf(exactTxt, sizeof(exactTxt), "%d ms", rounded);
-			}
-			else if (rows[r].exactMs < 10.0f)
-				std::snprintf(exactTxt, sizeof(exactTxt), "%.2f ms", exactShown);
-			else
-				std::snprintf(exactTxt, sizeof(exactTxt), "%.1f ms", exactShown);
-			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.95f, ImVec2(barX0 + exactW + s(10.0f), b1y + s(3.0f)), colTextMuted(a * clamp01(prog * 2.0f)), exactTxt);
-
-			// JFA bar.
-			const float jfaFrac = (std::log10(rows[r].jfaMs) - logMin) / (logMax - logMin);
-			const float jfaW = std::max(s(4.0f), jfaFrac * barMaxW * prog);
-			const float b2y = b1y + barH + s(8.0f);
+			// Bar 2: JfaVoxelShell.
+			const float b2y = b1y + barH + barGap;
+			const float shellFrac = (std::log10(rows[r].shellMs) - logMin) / (logMax - logMin);
+			const float shellW = std::max(s(4.0f), shellFrac * barMaxW * prog);
 			dl->AddRectFilled(ImVec2(barX0, b2y), ImVec2(barX0 + barMaxW, b2y + barH), colSurfaceCard(0.70f * a), s(2.0f));
-			dl->AddRectFilled(ImVec2(barX0, b2y), ImVec2(barX0 + jfaW, b2y + barH), rows[r].exactWins ? colAccentAmber(a) : colAccentCyan(a), s(2.0f));
-
-			char jfaTxt[48];
-			std::snprintf(jfaTxt, sizeof(jfaTxt), "%.2f ms", rows[r].jfaMs * prog);
-			dl->AddText(m_monoBold, m_monoBold->LegacySize * 0.86f, ImVec2(barX0 + jfaW + s(10.0f), b2y + s(2.0f)), colTextPrimary(a * clamp01(prog * 2.0f)), jfaTxt);
-
-			// Speedup / verdict badge on far right of row.
-			const float badgeA = a * easeOutCubic((localTime - rowDelay - 0.7f) / 0.5f);
-			if (badgeA > 0.01f)
+			dl->AddRectFilled(ImVec2(barX0, b2y), ImVec2(barX0 + shellW, b2y + barH), colAccentCyan(a), s(2.0f));
+			formatMs(valTxt, sizeof(valTxt), rows[r].shellMs * prog, false);
+			const float shellValSize = m_monoBold->LegacySize * 0.82f;
+			dl->AddText(m_monoBold, shellValSize, ImVec2(barX0 + shellW + s(10.0f), b2y + s(3.0f)), colTextPrimary(textAlpha), valTxt);
+			if (rows[r].shellNote && prog > 0.45f)
 			{
-				const float sw = m_monoBold->CalcTextSizeA(m_monoBold->LegacySize * 0.86f, FLT_MAX, 0.0f, rows[r].badge).x;
-				const float bx1 = marginX + leftW;
-				const float bx0 = bx1 - sw - s(18.0f);
-				const float by0 = b1y + s(12.0f);
-				const ImU32 bCol = rows[r].exactWins ? colAccentAmber(badgeA) : colAccentCyan(badgeA);
-				const ImU32 bFill = rows[r].exactWins ? rgba(245, 158, 11, 0.14f * badgeA) : rgba(56, 189, 248, 0.14f * badgeA);
-				dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx1, by0 + s(32.0f)), bFill, s(3.0f));
-				dl->AddRect(ImVec2(bx0, by0), ImVec2(bx1, by0 + s(32.0f)), bCol, s(3.0f), 0, std::max(1.0f, s(1.0f)));
-				dl->AddText(m_monoBold, m_monoBold->LegacySize * 0.86f, ImVec2(bx0 + s(9.0f), by0 + s(7.0f)), bCol, rows[r].badge);
+				const float vw = m_monoBold->CalcTextSizeA(shellValSize, FLT_MAX, 0.0f, valTxt).x;
+				dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.86f, ImVec2(barX0 + shellW + s(10.0f) + vw + s(10.0f), b2y + s(4.0f)),
+					colTextMuted(a * clamp01((prog - 0.45f) * 2.5f)), rows[r].shellNote);
+			}
+
+			// Bar 3: JfaGBufferSplat.
+			const float b3y = b2y + barH + barGap;
+			const float gbufFrac = (std::log10(rows[r].gbufMs) - logMin) / (logMax - logMin);
+			const float gbufW = std::max(s(4.0f), gbufFrac * barMaxW * prog);
+			dl->AddRectFilled(ImVec2(barX0, b3y), ImVec2(barX0 + barMaxW, b3y + barH), colSurfaceCard(0.70f * a), s(2.0f));
+			if (rows[r].gbufBroken)
+			{
+				const ImVec2 bMin(barX0, b3y);
+				const ImVec2 bMax(barX0 + gbufW, b3y + barH);
+				dl->AddRectFilled(bMin, bMax, rgba(248, 113, 113, 0.20f * a), s(2.0f));
+				dl->PushClipRect(bMin, bMax, true);
+				const float step = s(10.0f);
+				for (float x = bMin.x - barH; x < bMax.x + barH; x += step)
+				{
+					dl->AddLine(ImVec2(x, bMax.y), ImVec2(x + barH, bMin.y), colAccentRed(0.55f * a), std::max(1.0f, s(1.4f)));
+				}
+				dl->PopClipRect();
+				dl->AddRect(bMin, bMax, colAccentRed(0.92f * a), s(2.0f), 0, std::max(1.0f, s(1.2f)));
+			}
+			else
+			{
+				dl->AddRectFilled(ImVec2(barX0, b3y), ImVec2(barX0 + gbufW, b3y + barH), colAccentAmber(a), s(2.0f));
+			}
+
+			formatMs(valTxt, sizeof(valTxt), rows[r].gbufMs * prog, false);
+			const float gbufValSize = m_monoBold->LegacySize * 0.82f;
+			const ImU32 gbufValCol = rows[r].gbufBroken ? colAccentRed(textAlpha) : colTextPrimary(textAlpha);
+			dl->AddText(m_monoBold, gbufValSize, ImVec2(barX0 + gbufW + s(10.0f), b3y + s(3.0f)), gbufValCol, valTxt);
+
+			if (rows[r].gbufBroken)
+			{
+				const float badgeA = a * easeOutCubic((localTime - rowDelay - 0.55f) / 0.45f);
+				if (badgeA > 0.01f)
+				{
+					const char* brokenTxt = "BROKEN INTERIOR";
+					const float vw = m_monoBold->CalcTextSizeA(gbufValSize, FLT_MAX, 0.0f, valTxt).x;
+					const float bSize = m_monoBold->LegacySize * 0.72f;
+					const float bw = m_monoBold->CalcTextSizeA(bSize, FLT_MAX, 0.0f, brokenTxt).x;
+					const float bx0 = barX0 + gbufW + s(10.0f) + vw + s(12.0f);
+					const float by0 = b3y + s(1.0f);
+					dl->AddRectFilled(ImVec2(bx0, by0), ImVec2(bx0 + bw + s(16.0f), by0 + s(22.0f)), rgba(248, 113, 113, 0.16f * badgeA), s(3.0f));
+					dl->AddRect(ImVec2(bx0, by0), ImVec2(bx0 + bw + s(16.0f), by0 + s(22.0f)), colAccentRed(0.92f * badgeA), s(3.0f), 0, std::max(1.0f, s(1.0f)));
+					dl->AddText(m_monoBold, bSize, ImVec2(bx0 + s(8.0f), by0 + s(3.0f)), colAccentRed(badgeA), brokenTxt);
+				}
 			}
 		}
 
-		// Right panel: 3 staggered method selection & key result cards.
-		struct KpiCard
+		// Right panel: 4 compact method verdict cards matching the exact chart colors.
+		struct VerdictCard
 		{
-			const char* value;
-			const char* title;
-			const char* detail1;
-			const char* detail2;
-			bool cyan;
+			const char* method;
+			const char* pill;
+			const char* useText;
+			const char* caveatLabel;
+			const char* caveatText;
+			ImU32 (*colorFn)(float);
+			bool limitAmber;
 		};
-		const KpiCard kpis[3] = {
+		const VerdictCard cards[4] = {
 			{
-				"473.4×",
-				"JfaVoxelShell  ·  COMPLEX STATIC MESHES",
-				"Full interior coverage · MAE < 0.023 Δx (32³–256³)",
-				"SSIM > 0.9998 across Suzanne scenes (128³)",
-				true
-			},
-			{
-				"7.1–8.2 ms",
-				"JfaGBufferSplat  ·  6-VIEW ORTHO ATLAS",
-				"Fast for convex exteriors (scales with 6× raster)",
-				"Misses occluded interiors (fails inside Sponza)",
-				true
-			},
-			{
-				"0.19–0.28 ms",
-				"JfaCameraGBuffer  ·  DYNAMIC 48³ (GL_R16F)",
-				"Moving & deforming meshes · thin-slab sign",
-				"Persistent seeds skip 89.9% of JFA (Cycle 2)",
+				"ExactBaseline",
+				"STATIC · SIMPLE / REF",
+				"Low-poly closed meshes (≤ 80 tris) & ground truth",
+				"Avoid:",
+				"Dense meshes (~10 s on Sponza) & GPU deformations",
+				colBarBaseline,
 				false
+			},
+			{
+				"JfaVoxelShell",
+				"STATIC · COMPLEX",
+				"Complex static meshes & interiors (full coverage)",
+				"Avoid:",
+				"Huge triangles (34 ms on Cube) & GPU deformations",
+				colAccentCyan,
+				false
+			},
+			{
+				"JfaGBufferSplat",
+				"STATIC · 6-VIEW ATLAS",
+				"Fast one-time bake of convex exteriors (~7–8 ms)",
+				"Avoid:",
+				"Occluded interiors (broken) & live frames (7 draws/frame)",
+				colAccentAmber,
+				false
+			},
+			{
+				"JfaCameraGBuffer",
+				"PER-FRAME · LIVE CAMERA",
+				"Animated & GPU-deforming meshes (0 extra draws, ~0.2–0.3 ms)",
+				"Limit:",
+				"Camera-visible surfaces only (misses hidden faces)",
+				colAccentEmerald,
+				true
 			},
 		};
 
-		const float cardH = s(196.0f);
-		const float cardGap = s(28.0f);
-		for (int k = 0; k < 3; ++k)
+		const float cardH = s(152.0f);
+		const float cardGap = s(21.0f);
+		for (int k = 0; k < 4; ++k)
 		{
-			const float enterT = (localTime - (0.4f + 0.75f * static_cast<float>(k))) / 0.65f;
+			const float enterT = (localTime - (0.35f + 0.45f * static_cast<float>(k))) / 0.55f;
 			const float ka = a * easeOutCubic(enterT);
 			if (ka <= 0.001f) continue;
 
-			const float shiftY = s(16.0f) * (1.0f - easeOutQuint(enterT));
+			const float shiftY = s(14.0f) * (1.0f - easeOutQuint(enterT));
 			const float cy0 = colTop + (cardH + cardGap) * static_cast<float>(k) + shiftY;
 			const float cy1 = cy0 + cardH;
+			const ImU32 accent = cards[k].colorFn(ka);
+			const ImU32 accentFill = cards[k].colorFn(0.14f * ka);
 
 			dl->AddRectFilled(ImVec2(rightX, cy0), ImVec2(rightX + rightW, cy1), colSurfaceCard(0.88f * ka), s(3.0f));
 			dl->AddRect(ImVec2(rightX, cy0), ImVec2(rightX + rightW, cy1), colBorder(0.14f * ka), s(3.0f), 0, std::max(1.0f, s(1.0f)));
-			const ImU32 accent = kpis[k].cyan ? colAccentCyan(ka) : colAccentAmber(ka);
 			dl->AddRectFilled(ImVec2(rightX, cy0), ImVec2(rightX + s(4.0f), cy1), accent, s(1.0f));
 
-			dl->AddText(m_sansBig, m_sansBig->LegacySize * 0.94f, ImVec2(rightX + s(26.0f), cy0 + s(24.0f)), colTextPrimary(ka), kpis[k].value);
-			drawTextTracked(dl, m_monoSmall, m_monoSmall->LegacySize * 0.88f, ImVec2(rightX + s(26.0f), cy0 + s(90.0f)), accent, kpis[k].title, s(1.2f));
-			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.85f, ImVec2(rightX + s(26.0f), cy0 + s(122.0f)), colTextMuted(ka), kpis[k].detail1);
-			dl->AddText(m_monoSmall, m_monoSmall->LegacySize * 0.85f, ImVec2(rightX + s(26.0f), cy0 + s(148.0f)), colTextMuted(ka), kpis[k].detail2);
+			// Card header: method name on left, use-case pill on right.
+			const float mSize = m_sansBold->LegacySize * 0.84f;
+			dl->AddText(m_sansBold, mSize, ImVec2(rightX + s(24.0f), cy0 + s(20.0f)), colTextPrimary(ka), cards[k].method);
+
+			const float pSize = m_monoBold->LegacySize * 0.74f;
+			const float pw = m_monoBold->CalcTextSizeA(pSize, FLT_MAX, 0.0f, cards[k].pill).x;
+			const float px1 = rightX + rightW - s(20.0f);
+			const float px0 = px1 - pw - s(18.0f);
+			const float py0 = cy0 + s(21.0f);
+			dl->AddRectFilled(ImVec2(px0, py0), ImVec2(px1, py0 + s(24.0f)), accentFill, s(3.0f));
+			dl->AddRect(ImVec2(px0, py0), ImVec2(px1, py0 + s(24.0f)), cards[k].colorFn(0.85f * ka), s(3.0f), 0, std::max(1.0f, s(1.0f)));
+			dl->AddText(m_monoBold, pSize, ImVec2(px0 + s(9.0f), py0 + s(4.0f)), accent, cards[k].pill);
+
+			// Divider.
+			dl->AddLine(ImVec2(rightX + s(24.0f), cy0 + s(62.0f)), ImVec2(rightX + rightW - s(20.0f), cy0 + s(62.0f)),
+				colBorder(0.10f * ka), std::max(1.0f, s(1.0f)));
+
+			// Use and Avoid/Limit rows.
+			const float lblSize = m_monoBold->LegacySize * 0.82f;
+			const float txtSize = m_monoSmall->LegacySize * 0.90f;
+			dl->AddText(m_monoBold, lblSize, ImVec2(rightX + s(24.0f), cy0 + s(78.0f)), accent, "Use:");
+			dl->AddText(m_monoSmall, txtSize, ImVec2(rightX + s(102.0f), cy0 + s(79.0f)), colTextPrimary(0.92f * ka), cards[k].useText);
+
+			const ImU32 cavCol = cards[k].limitAmber ? colAccentAmber(ka) : colAccentRed(ka);
+			dl->AddText(m_monoBold, lblSize, ImVec2(rightX + s(24.0f), cy0 + s(110.0f)), cavCol, cards[k].caveatLabel);
+			dl->AddText(m_monoSmall, txtSize, ImVec2(rightX + s(102.0f), cy0 + s(111.0f)), colTextMuted(ka), cards[k].caveatText);
 		}
 
 		// Bottom VRAM trade-off bar spanning full content width.
@@ -1165,7 +1274,7 @@ namespace trailer
 		{
 			const float vy0 = s(924.0f);
 			const float vy1 = s(978.0f);
-			const char* vramText = "VRAM trade-off (H2): JFA reserves 232 MiB at 128³ / 1.65 GiB at 256³ (vs. 24 MiB Exact)  ·  GL_R16F halves output (4 vs. 8 MiB at 128³)";
+			const char* vramText = "Memory trade-off: JFA needs temporary VRAM (~232 MiB at 128³ vs. 24 MiB Exact)  ·  GL_R16F halves output texture";
 			dl->AddRectFilled(ImVec2(marginX, vy0), ImVec2(marginX + contentW, vy1), colSurfaceCard(0.90f * vramA), s(3.0f));
 			dl->AddRect(ImVec2(marginX, vy0), ImVec2(marginX + contentW, vy1), colBorder(0.16f * vramA), s(3.0f), 0, 1.0f);
 			dl->AddRectFilled(ImVec2(marginX, vy0), ImVec2(marginX + s(4.0f), vy1), colAccentCyan(vramA), s(1.0f));
@@ -1215,7 +1324,7 @@ namespace trailer
 		drawTextTracked(dl, m_monoBold, m_monoBold->LegacySize, ImVec2(cx - rw * 0.5f, cy + s(96.0f)), colAccentCyan(a), repo, s(1.2f));
 
 		const char* credits1 = "3D Assets: Crytek Sponza (M. Dabrović, F. Meinl, A. Pestana, H.-K. Arntzen)  ·  Suzanne (W.-P. van Overbruggen / Blender)";
-		const char* credits2 = "Noise Masks: Spatiotemporal Blue Noise (NVIDIA Research)  ·  Reference Scene: Cornell Box (Cornell University)";
+		const char* credits2 = "Noise Masks: Spatiotemporal Blue Noise (NVIDIA Research)";
 		const float cSize = m_monoSmall->LegacySize * 0.86f;
 		const float c1w = m_monoSmall->CalcTextSizeA(cSize, FLT_MAX, 0.0f, credits1).x;
 		const float c2w = m_monoSmall->CalcTextSizeA(cSize, FLT_MAX, 0.0f, credits2).x;
