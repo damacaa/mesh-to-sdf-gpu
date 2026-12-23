@@ -31,7 +31,6 @@ namespace
 		int width = 1920;
 		int height = 1080;
 		int fps = 60;
-		trailer::Language lang = trailer::Language::En;
 		int subframes = 1;
 		int boxSubframes = 0;
 		int atrousIterations = 2;
@@ -59,7 +58,6 @@ namespace
 			<< "  --width <int>             Output video width (default: 1920)\n"
 			<< "  --height <int>            Output video height (default: 1080)\n"
 			<< "  --fps <int>               Frames per second (default: 60)\n"
-			<< "  --lang <en|es>            Overlay and cue sheet language (default: en)\n"
 			<< "  --subframes <int>         SVGF passes per 3D output frame (default: 1)\n"
 			<< "  --box-subframes <int>     Override SVGF passes for Stretching Box, 0 = same (default: 0)\n"
 			<< "  --atrous <int>            SVGF a-trous filter iterations, 0-5 (default: 2)\n"
@@ -88,13 +86,6 @@ namespace
 			else if (arg == "--width") opt.width = std::stoi(next("--width"));
 			else if (arg == "--height") opt.height = std::stoi(next("--height"));
 			else if (arg == "--fps") opt.fps = std::stoi(next("--fps"));
-			else if (arg == "--lang")
-			{
-				const std::string val = next("--lang");
-				if (val == "en") opt.lang = trailer::Language::En;
-				else if (val == "es") opt.lang = trailer::Language::Es;
-				else throw std::invalid_argument("Unsupported language: " + val + " (use en or es)");
-			}
 			else if (arg == "--subframes") opt.subframes = std::stoi(next("--subframes"));
 			else if (arg == "--box-subframes") opt.boxSubframes = std::stoi(next("--box-subframes"));
 			else if (arg == "--atrous") opt.atrousIterations = std::stoi(next("--atrous"));
@@ -228,10 +219,10 @@ int main(int argc, char* argv[])
 		const int renderH = std::max(90, static_cast<int>(std::round(opt.height * opt.renderScale / 2.0f)) * 2);
 
 		trailer::TrailerCompositor compositor(opt.width, opt.height, shadersRoot);
-		trailer::TrailerOverlay overlay(opt.width, opt.height, opt.lang);
+		trailer::TrailerOverlay overlay(opt.width, opt.height);
 		trailer::TrailerTimeline timeline(
 			opt.width, opt.height, renderW, renderH, opt.fps,
-			shadersRoot, assetsRoot, opt.musicCredit, opt.subframes, opt.atrousIterations, opt.boxSubframes, opt.lang);
+			shadersRoot, assetsRoot, opt.musicCredit, opt.subframes, opt.atrousIterations, opt.boxSubframes);
 
 		if (!opt.cueSheetPath.empty())
 		{
@@ -251,8 +242,8 @@ int main(int argc, char* argv[])
 				const auto& shot = timeline.getShots()[shotIdx];
 				timeline.prepareShot(shotIdx, kfs[i].timeSec - shot.startSec);
 
-				// Trigger sub-shot updates when jumping straight into Shot 4B or Shot 5B keyframes.
-				if ((shotIdx == 4 && kfs[i].timeSec >= 42.0) || (shotIdx == 5 && kfs[i].timeSec >= 52.0))
+				// Trigger sub-shot initialization when jumping straight into Shot 5B or 5C keyframes.
+				if (shotIdx == 5 && kfs[i].timeSec >= 50.0)
 				{
 					timeline.renderFrame(kfs[i].timeSec, compositor, overlay);
 				}
